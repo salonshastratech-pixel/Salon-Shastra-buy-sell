@@ -13,6 +13,7 @@
     <span class="auto-dot {{ 'on' if live else 'off' }}" aria-hidden="true"></span>
     <div class="auto-main"><strong>{{ a.name }}</strong> <span class="small muted">· {{ a.when }}</span>
       <div class="small muted">{{ a.what }}</div>
+      {% if a.needs_live %}<div class="small"><span class="badge warn">Starts after GO LIVE</span> WhatsApp is test-only now, so these customer messages are not sent yet.</div>{% endif %}
       <div class="small auto-last">{% if a.last %}Last: {{ a.last.finished_at|rel }}{% if a.last.outcome == 'error' %} — <span class="unknown">failed, will retry</span>{% elif a.last.outcome == 'skipped' %} — skipped (paused){% elif a.last.message %} — {{ a.last.message[:120] }}{% endif %}{% else %}Not run yet{% endif %} · {{ a.runs_week }} run{{ 's' if a.runs_week != 1 }} this week{% if a.errors %} · <a class="badge bad" href="{{ url_for('admin.jobs') }}">{{ a.errors }} failed</a>{% endif %}</div>
       {% if not a.on and not a.fixed %}<div class="small unknown">Paused{% if a.changed_by %} by {{ a.changed_by }} {{ a.changed_at|rel }}{% endif %}{% if a.note %} — “{{ a.note }}”{% endif %}</div>{% endif %}</div>
     <div class="auto-act">{% if a.fixed %}<span class="badge ok">always on</span>

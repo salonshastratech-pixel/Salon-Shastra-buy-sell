@@ -2,8 +2,8 @@
 
 Each automation is a background job kind. Pausing one makes the worker skip it (periodic checks) or hold it
 (incoming lead ads wait and are processed after it is switched back on — nothing is lost). "Pause everything"
-does the same for all of them and also holds bulk WhatsApp sends. Automations only ever create internal tasks,
-alerts and drafts: they never approve disclosures, move money or message customers on their own (PRD §10.5).
+does the same for all of them and also holds bulk WhatsApp sends. Automations never approve disclosures or move money.
+The WhatsApp ones message customers only through the consent-checked gate, and each can be paused here.
 """
 from __future__ import annotations
 
@@ -30,6 +30,16 @@ AUTOMATIONS = [
     {"key": "lead_ads", "name": "Bring in lead-ad leads", "when": "As leads arrive",
      "what": "New Facebook / Instagram leads go through the smart import and get an owner and a first call. "
              "While paused, leads wait and are brought in when switched back on."},
+    {"key": "wa_after_call", "name": "WhatsApp after every call", "when": "When a call is logged",
+     "what": "Sends the right WhatsApp from the company API number after each call - missed call, thank-you, "
+             "call-back time or next step - signed by the caller with their direct number."},
+    {"key": "wa_stage", "name": "WhatsApp at every stage", "when": "When a stage changes",
+     "what": "Sends the stage's message (documents checklist, listing live, shortlist, proof of funds, next steps...)."},
+    {"key": "wa_nudges", "name": "WhatsApp welcome, reminders and nudges", "when": "Every 15 minutes (daytime)",
+     "what": "Welcomes new leads within minutes, reminds people the day before a visit or meeting, and nudges "
+             "unfinished forms after 2 days."},
+    {"key": "wa_standing", "name": "Check Meta account standing", "when": "Every 6 hours",
+     "what": "Reads the WhatsApp number's quality rating, daily messaging limit and verification from Meta."},
     {"key": "webhook_retry", "name": "Retry failed WhatsApp updates", "when": "Every 15 minutes",
      "what": "Re-processes delivery updates and replies that failed. Always on — pausing could lose messages.",
      "fixed": True},
@@ -128,6 +138,8 @@ def overview(db, config=None) -> dict:
     week_ago = to_iso(now_utc() - timedelta(days=7))
     names = {r["id"]: r["full_name"] for r in db.all("SELECT id, full_name FROM users")}
     items = []
+    from . import wa_auto as W
+    rehearse = W.live_or_rehearsal(config)
     for a in AUTOMATIONS:
         r = _row(db, a["key"])
         last = db.one("SELECT jr.finished_at, jr.outcome, jr.message FROM job_runs jr JOIN jobs j ON j.id = jr.job_id "
@@ -138,7 +150,8 @@ def overview(db, config=None) -> dict:
         items.append({**a, "on": True if r is None else bool(r["enabled"]),
                       "changed_by": names.get(r["updated_by"]) if r else None,
                       "changed_at": r["updated_at"] if r else None, "note": r["note"] if r else None,
-                      "last": last, "runs_week": runs, "errors": errors})
+                      "last": last, "runs_week": runs, "errors": errors,
+                      "needs_live": a["key"] in (W.AFTER_CALL, W.STAGE, W.NUDGES) and not rehearse})
     allr = _row(db, "_all")
     return {"autos": items, "all_paused": all_paused(db),
             "all_by": names.get(allr["updated_by"]) if allr else None, "all_at": allr["updated_at"] if allr else None,

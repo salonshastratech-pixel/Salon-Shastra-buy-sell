@@ -55,6 +55,9 @@ def schedule_periodic(db) -> None:
     enqueue(db, "sheet_watch", dedupe_key="sheet_watch:" + ten.strftime("%Y%m%d%H%M"))  # every 10 min (ad leads)
     enqueue(db, "area_retry", dedupe_key="area_retry:" + n.strftime("%Y%m%d%H"))  # hourly
     enqueue(db, "lead_time_backfill", dedupe_key="lead_time_backfill:v1")  # once
+    enqueue(db, "wa_nudges", dedupe_key="wa_nudges:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
+    enqueue(db, "wa_standing", dedupe_key="wa_standing:" + n.strftime("%Y%m%d") + str(n.hour // 6))  # 4 a day
+    enqueue(db, "batch_resume", dedupe_key="batch_resume:" + ten.strftime("%Y%m%d%H%M"))  # every 10 min
 
 
 def run_once(db, limit: int = 20) -> int:
@@ -113,6 +116,34 @@ def worker_loop(db, interval: int = 30) -> None:  # pragma: no cover — exercis
 
 
 # -- handlers ------------------------------------------------------------------------
+@handler("wa_nudges")
+def wa_nudges(db, payload) -> str:
+    from flask import current_app, has_app_context
+
+    from .domain import wa_auto as W
+    if not W.enabled(db, W.NUDGES):
+        return "off"
+    return W.nudges(db, current_app.config if has_app_context() else None)
+
+
+@handler("wa_standing")
+def wa_standing(db, payload) -> str:
+    from flask import current_app, has_app_context
+
+    from . import messaging
+    st = messaging.meta_standing(current_app.config if has_app_context() else None)
+    if st.get("error"):
+        return st["error"]
+    messaging.save_standing(db, st)
+    return f"tier {st.get('tier')}, quality {st.get('quality')}"
+
+
+@handler("batch_resume")
+def batch_resume(db, payload) -> str:
+    from .domain import inbox as I
+    return I.resume_batches(db)
+
+
 @handler("sla_sweep")
 def sla_sweep(db, payload) -> str:
     """Alert assignees about overdue tasks once; escalate to team leads after 24 h overdue — once."""

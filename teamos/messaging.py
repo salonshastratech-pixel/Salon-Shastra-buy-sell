@@ -81,6 +81,29 @@ TEMPLATES = {
     "next_steps": ("After call — next steps", "service",
                    "Hello {name}, this is {sender} from Salon Shastra. Thank you for your time today. I will follow up "
                    "with the next steps as discussed. Reply STOP to opt out."),
+    "welcome_direct": ("New enquiry welcome (with advisor's number)", "service",
+                       "Hello {name}, thank you for contacting Salon Shastra. I am {sender}, your advisor. I will call "
+                       "you shortly. You can also call or WhatsApp me directly on {phone}. Reply STOP to opt out."),
+    "missed_call_direct": ("Missed call (with advisor's number)", "service",
+                           "Hello {name}, this is {sender} from Salon Shastra. I just tried calling you about your "
+                           "enquiry. Please reply here with a good time to talk, or call me directly on {phone}. "
+                           "Reply STOP to opt out."),
+    "thanks_direct_seller": ("After call - seller thank-you (with advisor's number)", "service",
+                             "Hello {name}, this is {sender} from Salon Shastra. Thank you for speaking with me today. "
+                             "Your salon sale stays confidential: your salon's name is never shared without your "
+                             "approval. For anything, call or WhatsApp me directly on {phone}. Reply STOP to opt out."),
+    "thanks_direct_buyer": ("After call - investor thank-you (with advisor's number)", "service",
+                            "Hello {name}, this is {sender} from Salon Shastra. Thank you for your time today. I will "
+                            "share options that fit your budget and preferred areas. For anything, call or WhatsApp me "
+                            "directly on {phone}. Reply STOP to opt out."),
+    "franchise_invite": ("Franchise & partnership invite (marketing)", "marketing",
+                         "Hello {name}, Salon Shastra is partnering with investors to open and run profitable salons in "
+                         "{area}. We handle hiring, training and launch. Reply YES for a short call with our advisor. "
+                         "Reply STOP to opt out."),
+    "seller_valuation_invite": ("Free confidential salon valuation (marketing)", "marketing",
+                                "Hello {name}, thinking of selling your salon or bringing in a partner? Salon Shastra "
+                                "gives salon owners a free, confidential valuation and finds serious buyers. Reply YES "
+                                "for a call. Reply STOP to opt out."),
     "optout_confirm": ("Opt-out confirmation", "service",
                        "You will not receive further messages from Salon Shastra. Reply START if you change your mind."),
     "market_update": ("Market update (marketing)", "marketing",
@@ -223,7 +246,83 @@ def connect_and_check(config=None) -> list[tuple[str, bool, str]]:
         names = [(a.get("whatsapp_business_api_data") or {}).get("name") or (a.get("whatsapp_business_api_data") or {}).get("id")
                  for a in apps.get("data", [])]
         out.append(("Apps receiving this account's messages", True, ", ".join(n for n in names if n) or "none"))
+    st = meta_standing(config)
+    if not st.get("error"):
+        out.append(("Meta standing", (st.get("quality") or "").upper() != "RED",
+                    f"quality {(st.get('quality') or 'unknown').lower()} · limit "
+                    f"{TIER_LABEL.get(st.get('tier'), st.get('tier') or 'not reported')} · business verification "
+                    f"{(st.get('verification') or 'unknown').lower().replace('_', ' ')}"))
+        out.append(("_standing", True, json.dumps(st)))
     return out
+
+
+# Meta's daily limit on business-started conversations (unique people in 24 hours) for each tier
+TIER_CAP = {"TIER_50": 50, "TIER_250": 250, "TIER_1K": 1000, "TIER_2K": 2000, "TIER_10K": 10000,
+            "TIER_100K": 100000, "TIER_UNLIMITED": None}
+TIER_LABEL = {"TIER_50": "50 people a day", "TIER_250": "250 people a day", "TIER_1K": "1,000 people a day",
+              "TIER_2K": "2,000 people a day", "TIER_10K": "10,000 people a day",
+              "TIER_100K": "100,000 people a day", "TIER_UNLIMITED": "unlimited"}
+STANDING_KEY = "WHATSAPP_STANDING"
+
+
+def meta_standing(config=None) -> dict:
+    """The account's standing with Meta: quality rating, daily messaging limit, throughput, display-name and business
+    verification. Read-only; uses the saved IDs and token."""
+    token = _cfg("WHATSAPP_ACCESS_TOKEN", config)
+    waba = _cfg("WHATSAPP_BUSINESS_ACCOUNT_ID", config)
+    pid = _cfg("WHATSAPP_PHONE_NUMBER_ID", config)
+    if not (token and pid):
+        return {"error": "WhatsApp is not set up yet"}
+    ok, num = _graph("GET", f"{pid}?fields=display_phone_number,verified_name,name_status,quality_rating,"
+                            "messaging_limit_tier,throughput,platform_type,status", token)
+    if not ok:
+        return {"error": num.get("error", "Meta did not answer")}
+    out = {"number": num.get("display_phone_number"), "name": num.get("verified_name"),
+           "name_status": num.get("name_status"), "quality": num.get("quality_rating"),
+           "tier": num.get("messaging_limit_tier"), "throughput": (num.get("throughput") or {}).get("level"),
+           "status": num.get("status"), "platform": num.get("platform_type"), "checked_at": __import__(
+               "teamos.timeutil", fromlist=["now_iso"]).now_iso()}
+    if waba:
+        ok, acc = _graph("GET", f"{waba}?fields=name,business_verification_status,account_review_status", token)
+        if ok:
+            out.update({"verification": acc.get("business_verification_status"),
+                        "review": acc.get("account_review_status"), "account": acc.get("name")})
+        ok, h = _graph("GET", f"{waba}?fields=health_status", token)
+        if ok and h.get("health_status"):
+            out["can_send"] = (h["health_status"] or {}).get("can_send_message")
+    return out
+
+
+def save_standing(db, st: dict) -> None:
+    from .timeutil import now_iso
+    val = json.dumps(st)
+    ex = db.one("SELECT id FROM integration_settings WHERE key = ?", (STANDING_KEY,))
+    with db:
+        if ex:
+            db.update("integration_settings", ex["id"], {"value": val, "updated_at": now_iso()})
+        else:
+            db.insert("integration_settings", {"key": STANDING_KEY, "value": val, "is_secret": 0,
+                                               "updated_at": now_iso()})
+
+
+def standing(db) -> dict | None:
+    """Last saved standing, with plain-language labels and the daily limit."""
+    raw = db.scalar("SELECT value FROM integration_settings WHERE key = ?", (STANDING_KEY,))
+    if not raw:
+        return None
+    try:
+        st = json.loads(raw)
+    except ValueError:
+        return None
+    tier = st.get("tier")
+    st["cap"] = TIER_CAP.get(tier, 250) if tier else 250
+    st["tier_label"] = TIER_LABEL.get(tier, tier or "not reported (assume 250 a day)")
+    return st
+
+
+def daily_cap(db) -> int | None:
+    st = standing(db)
+    return st["cap"] if st else 250
 
 
 def send_test(to_phone: str, config=None) -> dict:

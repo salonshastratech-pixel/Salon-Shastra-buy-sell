@@ -7,4 +7,5 @@ root = Path(__file__).resolve().parents[2]
 os.environ["DATABASE_URL"] = "sqlite:///" + str(root / "instance" / "teamos-qa.db").replace("\\", "/")
 os.environ.setdefault("PORT", "8001")
 os.environ["MFA_REQUIRED_ROLES"] = ""
+os.environ["AUTO_WHATSAPP_REHEARSAL"] = "1"   # automatic WhatsApp rehearsed locally (mock provider)
 runpy.run_path(str(root / "run_local.py"), run_name="__main__")

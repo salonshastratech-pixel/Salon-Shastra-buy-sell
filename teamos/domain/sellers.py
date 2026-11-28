@@ -624,6 +624,8 @@ def change_stage(db, actor, opp: dict, to: str, reason: str | None, follow_up_du
         T.ensure_next_action(db, actor, opp, status)
         audit.record(db, actor["id"], "seller.stage", "opportunity", opp["id"],
                      {"from": opp["stage"], "to": to, "reason": reason})
+    from . import wa_auto as W
+    W.tell(W.stage_changed(db, actor, opp["id"], to))          # the stage's WhatsApp message
 
 
 # -- Calls & notes -------------------------------------------------------------------

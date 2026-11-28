@@ -101,8 +101,11 @@ def suggest(db, actor, opp_id: int, outcome: str | None = None) -> list[dict]:
     first = (opp["contact_name"] or "").split()[0] if opp["contact_name"] else ""
     sender = actor["full_name"].split()[0]
     out = []
+    from . import wa_auto as W
     for sid in ids:
         item = _build(db, actor, opp, sid, first, sender)
+        if item and sid != "form" and W._recent(db, opp["contact_id"], W.twins(item["template_key"]), 0.5):
+            continue          # just sent (automatically or by hand)
         if item:
             out.append(item)
         if len(out) == 3:

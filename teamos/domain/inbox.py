@@ -26,6 +26,8 @@ DAILY_CAP = 3                  # max outbound messages per contact per 24 h (pro
 MARKETING_DAYS = 7             # max one marketing message per contact per 7 days (proposal, D-43)
 OPT_OUT_WORDS = {"stop", "unsubscribe", "stop messages", "opt out", "optout"}
 OPT_IN_WORDS = {"start", "unstop"}
+UPDATES_WORDS = {"updates", "update", "yes updates", "subscribe"}   # opt in to new opportunities (marketing)
+INTEREST_WORDS = {"yes", "interested", "call me", "yes please", "call"}
 STATUS_RANK = {"queued": 0, "provider_accepted": 1, "sent": 2, "delivered": 3, "read": 4}
 STATUS_LABELS = {"queued": "Queued", "provider_accepted": "Accepted by provider", "sent": "Sent", "delivered": "Delivered",
                  "read": "Read", "failed": "Failed", "uncertain": "Uncertain — needs review", "suppressed": "Suppressed",
@@ -424,7 +426,18 @@ def record_inbound(db, phone_raw: str, text: str, provider_message_id: str, at: 
         word = (text or "").strip().lower().rstrip(".!")
         if conv["contact_id"] and word in OPT_OUT_WORDS:
             opt_out(db, conv["contact_id"], conv, provider)
-        elif conv["contact_id"] and word in OPT_IN_WORDS:
+        elif conv["contact_id"] and word in UPDATES_WORDS:
+            grant_marketing(db, None, conv["contact_id"], "whatsapp_updates", now)
+        if conv["contact_id"] and word in INTEREST_WORDS | UPDATES_WORDS:
+            for o in db.all("SELECT id, kind, primary_owner_id, ref_code FROM opportunities WHERE contact_id = ? AND "
+                            "status <> 'closed'", (conv["contact_id"],)):
+                if o["primary_owner_id"] and not db.scalar(
+                        "SELECT COUNT(*) FROM tasks WHERE entity_type = 'opportunity' AND entity_id = ? AND status = "
+                        "'open' AND title LIKE 'Replied on WhatsApp%'", (o["id"],)):
+                    T.create_task(db, None, title=f"Replied on WhatsApp: \"{(text or '').strip()[:40]}\" — call now",
+                                  assignee_id=o["primary_owner_id"], due_at=T.first_contact_due(60), task_type="call",
+                                  priority="high", entity_type="opportunity", entity_id=o["id"])
+        if conv["contact_id"] and word in OPT_IN_WORDS:
             db.insert("contact_consents", {"contact_id": conv["contact_id"], "purpose": "service_contact", "channel":
                                            "whatsapp", "granted": 1, "source": "whatsapp_optin", "text_version": "START",
                                            "note": "Customer replied START", "captured_at": now})
@@ -438,6 +451,21 @@ def record_inbound(db, phone_raw: str, text: str, provider_message_id: str, at: 
         for uid in recipients - {None}:
             T.notify(db, uid, "message", f"New WhatsApp message from {name}", f"/inbox/{conv['id']}")
     return db.one("SELECT * FROM messages WHERE id = ?", (mid,))
+
+
+def grant_marketing(db, actor, contact_id: int, source: str, at: str | None = None) -> None:
+    """The person agreed to receive new opportunities / updates on WhatsApp (said so on a call, or replied UPDATES)."""
+    if opted_out(db, contact_id):
+        return
+    c = _latest(db, contact_id, "marketing")
+    if c and c["granted"]:
+        return
+    db.insert("contact_consents", {"contact_id": contact_id, "purpose": "marketing", "channel": "whatsapp", "granted": 1,
+                                   "source": source, "text_version": "UPDATES" if source == "whatsapp_updates" else None,
+                                   "note": "Agreed on the call" if source == "verbal_on_call"
+                                   else "Customer replied UPDATES on WhatsApp",
+                                   "captured_by": actor["id"] if actor else None, "captured_at": at or now_iso()})
+    audit.record(db, actor["id"] if actor else None, "consent.marketing", "contact", contact_id, {"source": source})
 
 
 def opt_out(db, contact_id: int, conv: dict, provider: str) -> None:
@@ -598,11 +626,16 @@ def set_status(db, actor, conv_id: int, status: str) -> None:
 
 # -- Batches ---------------------------------------------------------------------------------------
 AUDIENCES = {
-    "buyers_active": ("Active buyers", "o.kind = 'buyer' AND o.status = 'active'"),
+    "buyers_active": ("Active buyers / investors", "o.kind = 'buyer' AND o.status = 'active'"),
     "buyers_nurture": ("Buyers on hold / exploring", "o.kind = 'buyer' AND o.status = 'holding'"),
-    "sellers_active": ("Active sellers", "o.kind = 'seller' AND o.status = 'active'"),
-    "sellers_nurture": ("Sellers in nurture", "o.kind = 'seller' AND o.status = 'holding'"),
+    "sellers_active": ("Active salon owners", "o.kind = 'seller' AND o.status = 'active'"),
+    "sellers_nurture": ("Salon owners in nurture", "o.kind = 'seller' AND o.status = 'holding'"),
+    "custom": ("Choose with filters", None),
 }
+# Approximate Meta price per delivered template message in India (₹). Meta bills it; this is only for the estimate.
+PRICE_INR = {"marketing": 0.88, "service": 0.13}
+CHUNK = 100                  # recipients per step (progress is saved after each step)
+STALE_MIN = 5                # a 'sending' batch with no progress for this long is resumed by the 10-minute job
 
 
 SYSTEM_ONLY_TEMPLATES = {"optout_confirm"}
@@ -613,7 +646,53 @@ def batch_allowed(t) -> bool:
     return bool(t) and t["key"] not in SYSTEM_ONLY_TEMPLATES and "link" not in messaging.placeholders(t["body"])
 
 
-def create_batch(db, actor, name: str, template_key: str, audience: str, variables: dict) -> int:
+def _audience_where(audience: str, filters: dict | None) -> tuple[str, list]:
+    if audience != "custom":
+        return AUDIENCES[audience][1], []
+    f = filters or {}
+    w, p = ["1 = 1"], []
+    if f.get("kind") in ("seller", "buyer"):
+        w.append("o.kind = ?")
+        p.append(f["kind"])
+    st = f.get("status") or "open"
+    if st == "open":
+        w.append("o.status <> 'closed'")
+    elif st in ("active", "holding", "closed"):
+        w.append("o.status = ?")
+        p.append(st)
+    stages = [s for s in (f.get("stages") or []) if s]
+    if stages:
+        w.append("o.stage IN (" + ",".join("?" * len(stages)) + ")")
+        p += stages
+    if (f.get("city") or "").strip():
+        w.append("LOWER(c.city) = LOWER(?)")
+        p.append(f["city"].strip())
+    if (f.get("locality") or "").strip():
+        w.append("LOWER(c.locality) LIKE LOWER(?)")
+        p.append("%" + f["locality"].strip() + "%")
+    if (f.get("source") or "").strip():
+        w.append("o.source = ?")
+        p.append(f["source"].strip())
+    if str(f.get("owner_id") or "").isdigit():
+        w.append("o.primary_owner_id = ?")
+        p.append(int(f["owner_id"]))
+    if f.get("temperature") in ("hot", "warm", "normal", "cold"):
+        w.append("o.lead_temperature = ?")
+        p.append(f["temperature"])
+    if str(f.get("idle_days") or "").isdigit() and int(f["idle_days"]) > 0:
+        w.append("(o.last_contact_at IS NULL OR o.last_contact_at < ?)")
+        p.append(to_iso(now_utc() - timedelta(days=int(f["idle_days"]))))
+    return " AND ".join(w), p
+
+
+def audience_count(db, audience: str, filters: dict | None = None) -> int:
+    where, params = _audience_where(audience, filters)
+    return db.scalar("SELECT COUNT(DISTINCT o.contact_id) FROM opportunities o JOIN contacts c ON c.id = o.contact_id "
+                     "WHERE COALESCE(c.do_not_contact, 0) = 0 AND " + where, params) or 0
+
+
+def create_batch(db, actor, name: str, template_key: str, audience: str, variables: dict,
+                 filters: dict | None = None) -> int:
     if not user_can(db, actor, "crm.log_activity"):
         raise PermissionDenied("crm.log_activity")
     if audience not in AUDIENCES:
@@ -622,29 +701,86 @@ def create_batch(db, actor, name: str, template_key: str, audience: str, variabl
     if t and not batch_allowed(t):
         raise ValidationError({"template": "This template carries a personal link or is system-only, so it can't go in a "
                                            "batch. Send it from each person's record instead."})
-    probs = [p for p in template_problems(t, {**variables, "name": "x", "sender": "x"},
+    probs = [p for p in template_problems(t, {**variables, "name": "x", "sender": "x", "phone": "x"},
                                           messaging.whatsapp_status(_config())["live"])]
     if probs:
         raise ValidationError({"template": "; ".join(probs)})
     if not (name or "").strip():
         raise ValidationError({"name": "Name the batch."})
+    where, params = _audience_where(audience, filters)
     now = now_iso()
     with db:
         bid = db.insert("batches", {"name": name.strip()[:120], "template_key": template_key,
-                                    "audience": json.dumps({"key": audience, "variables": variables}), "status": "draft",
+                                    "audience": json.dumps({"key": audience, "variables": variables,
+                                                            "filters": filters or {}}), "status": "draft",
                                     "created_by": actor["id"], "created_at": now, "updated_at": now})
-        for r in db.all("SELECT DISTINCT o.contact_id, MIN(o.id) AS opp_id FROM opportunities o WHERE "
-                        + AUDIENCES[audience][1] + " GROUP BY o.contact_id"):
-            db.insert("batch_recipients", {"batch_id": bid, "contact_id": r["contact_id"], "opportunity_id": r["opp_id"]})
-        audit.record(db, actor["id"], "batch.created", "batch", bid, {"audience": audience, "template": template_key})
+        # one statement, however many people (10,000+ is fine)
+        db.execute("INSERT INTO batch_recipients (batch_id, contact_id, opportunity_id) SELECT ?, o.contact_id, MIN(o.id) "
+                   "FROM opportunities o JOIN contacts c ON c.id = o.contact_id WHERE COALESCE(c.do_not_contact, 0) = 0 "
+                   "AND " + where + " GROUP BY o.contact_id", (bid, *params))
+        n = db.scalar("SELECT COUNT(*) FROM batch_recipients WHERE batch_id = ?", (bid,))
+        if not n:
+            raise ValidationError({"audience": "Nobody matches these filters."})
+        audit.record(db, actor["id"], "batch.created", "batch", bid,
+                     {"audience": audience, "template": template_key, "filters": filters or {}, "people": n})
     return bid
 
 
-def batch_preview(db, batch_id: int) -> list[dict]:
+def _consent_sql(purpose: str) -> str:
+    return ("(SELECT cc.granted FROM contact_consents cc WHERE cc.contact_id = r.contact_id AND cc.purpose = '"
+            + purpose + "' ORDER BY cc.captured_at DESC, cc.id DESC LIMIT 1)")
+
+
+def used_today(db) -> int:
+    """People who got a business-started (template) message in the last 24 hours — what Meta's daily limit counts."""
+    return db.scalar("SELECT COUNT(DISTINCT conversation_id) FROM messages WHERE direction = 'out' AND kind = 'template' "
+                     "AND created_at >= ? AND status NOT IN ('failed','suppressed')",
+                     (to_iso(now_utc() - timedelta(hours=24)),)) or 0
+
+
+def batch_summary(db, batch_id: int) -> dict:
+    """Counts for the batch page, computed in the database (fast for 10,000 people)."""
+    b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
+    t = template(db, b["template_key"])
+    purpose = "marketing" if t and t["category"] == "marketing" else "service_contact"
+    by = {r["status"]: r["n"] for r in db.all("SELECT status, COUNT(*) AS n FROM batch_recipients WHERE batch_id = ? "
+                                              "GROUP BY status", (batch_id,))}
+    pending = by.get("pending", 0)
+    ok = db.scalar("SELECT COUNT(*) FROM batch_recipients r JOIN contacts c ON c.id = r.contact_id WHERE r.batch_id = ? "
+                   "AND r.status = 'pending' AND COALESCE(c.do_not_contact, 0) = 0 AND c.phone_normalized IS NOT NULL "
+                   "AND " + _consent_sql(purpose) + " = 1", (batch_id,)) or 0
+    msgs = {r["status"]: r["n"] for r in db.all("SELECT status, COUNT(*) AS n FROM messages WHERE batch_id = ? "
+                                                "GROUP BY status", (batch_id,))}
+    replied = db.scalar("SELECT COUNT(DISTINCT m.conversation_id) FROM messages m WHERE m.batch_id = ? AND EXISTS ("
+                        "SELECT 1 FROM messages i WHERE i.conversation_id = m.conversation_id AND i.direction = 'in' "
+                        "AND i.created_at > m.created_at)", (batch_id,)) or 0
+    cap = messaging.daily_cap(db)
+    used = used_today(db)
+    room = None if cap is None else max(cap - used, 0)
+    counts = json.loads(b["counts"]) if b["counts"] else {}
+    total = sum(by.values())
+    out_n = sum(msgs.values())
+    return {"total": total, "pending": pending, "eligible_now": ok, "no_consent": pending - ok,
+            "purpose": "marketing" if purpose == "marketing" else "contact", "sent": by.get("sent", 0),
+            "suppressed": by.get("suppressed", 0), "failed": by.get("failed", 0),
+            "delivered": msgs.get("delivered", 0) + msgs.get("read", 0), "read": msgs.get("read", 0),
+            "msg_failed": msgs.get("failed", 0), "replied": replied,
+            "cost": round(ok * PRICE_INR["marketing" if purpose == "marketing" else "service"]),
+            "cap": cap, "used_today": used, "room_today": room,
+            "days": 1 if not cap or not ok else -(-max(ok - (room or 0), 0) // cap) + (1 if room else 0),
+            "state": counts.get("state"), "why": counts.get("why"),
+            "progress": round(100 * (total - pending) / total) if total else 0,
+            "delivery_rate": round(100 * (msgs.get("delivered", 0) + msgs.get("read", 0)) / out_n) if out_n else None,
+            "reply_rate": round(100 * replied / out_n) if out_n else None}
+
+
+def batch_preview(db, batch_id: int, limit: int = 100) -> list[dict]:
+    """The first people in the batch, each checked exactly as at sending time."""
     b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
     t = template(db, b["template_key"])
     rows = db.all("SELECT r.*, c.full_name, c.phone_normalized FROM batch_recipients r JOIN contacts c ON c.id = r.contact_id "
-                  "WHERE batch_id = ? ORDER BY c.full_name", (batch_id,))
+                  "WHERE batch_id = ? ORDER BY CASE r.status WHEN 'pending' THEN 1 ELSE 0 END, c.full_name LIMIT ?",
+                  (batch_id, limit))
     for r in rows:
         if r["status"] == "pending":
             blocks, _ = check_send(db, None, r["contact_id"], t["category"])
@@ -669,39 +805,109 @@ def approve_batch(db, actor, batch_id: int) -> None:
         audit.record(db, actor["id"], "batch.approved", "batch", batch_id, {})
 
 
+def _save_counts(db, batch_id, counts):
+    db.update("batches", batch_id, {"counts": json.dumps(counts), "updated_at": now_iso()})
+
+
 def send_batch(db, actor, batch_id: int) -> dict:
-    """UAT-45: every recipient is re-checked at send time; anyone who opted out since approval is suppressed."""
+    """Start sending an approved batch. Large batches go out in the background, in steps of 100, keeping to Meta's
+    daily limit; whatever is left continues by itself (the 10-minute job), so 10,000 people need no babysitting.
+    UAT-45: every recipient is re-checked at the moment of sending; anyone who opted out since approval is skipped."""
     if not user_can(db, actor, "crm.assign"):
         raise PermissionDenied("crm.assign")
     b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
     if not b or b["status"] != "approved":
         raise ValidationError("Only an approved batch can be sent.")
-    from flask import current_app, has_app_context
-
     from . import automations as A
-    held = A.bulk_send_blockers(db, current_app.config if has_app_context() else None)
+    held = A.bulk_send_blockers(db, _config())
     if held:
         raise ValidationError(" ".join(held))
+    counts = {"sent": 0, "suppressed": 0, "failed": 0, **(json.loads(b["counts"]) if b["counts"] else {}),
+              "state": "sending", "by": actor["id"], "why": None}
+    with db:
+        _save_counts(db, batch_id, counts)
+        audit.record(db, actor["id"], "batch.started", "batch", batch_id, {})
+    app = current_app._get_current_object() if has_app_context() else None
+    if app is not None and not app.config.get("TESTING"):
+        from .. import background
+        background.run(app, f"batch:{batch_id}", lambda bdb: run_batch(bdb, batch_id))
+        return counts
+    return run_batch(db, batch_id)
+
+
+def run_batch(db, batch_id: int, budget: int | None = None) -> dict:
+    """Send pending recipients until done, paused, quiet hours, or Meta's daily limit; progress saved every step."""
+    from . import automations as A
+    from . import wa_auto as W
+    b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
+    counts = {"sent": 0, "suppressed": 0, "failed": 0, **(json.loads(b["counts"]) if b["counts"] else {})}
+    actor = db.one("SELECT * FROM users WHERE id = ?", (counts.get("by") or b["approved_by"] or b["created_by"],))
     variables = json.loads(b["audience"]).get("variables", {})
-    counts = {"sent": 0, "suppressed": 0, "failed": 0}
-    for r in db.all("SELECT r.*, c.full_name FROM batch_recipients r JOIN contacts c ON c.id = r.contact_id "
-                    "WHERE batch_id = ? AND r.status = 'pending'", (batch_id,)):
-        try:
-            m = send(db, actor, contact_id=r["contact_id"], opportunity_id=r["opportunity_id"],
-                     template_key=b["template_key"], variables={**variables, "name": r["full_name"].split()[0],
-                                                                "sender": actor["full_name"].split()[0]},
-                     batch_id=batch_id, system=True)
-            st = "sent" if m["status"] not in ("failed",) else "failed"
-            db.update("batch_recipients", r["id"], {"status": st, "message_id": m["id"]})
-            counts[st] += 1
-        except ValidationError as e:
-            db.update("batch_recipients", r["id"], {"status": "suppressed",
-                                                    "reason": " ".join(str(v) for v in e.errors.values())[:300]})
-            counts["suppressed"] += 1
+    cap = messaging.daily_cap(db)
+    done = 0
+    while True:
+        b = db.one("SELECT status FROM batches WHERE id = ?", (batch_id,))
+        if b["status"] != "approved":          # cancelled meanwhile
+            return counts
+        held = A.bulk_send_blockers(db, _config())
+        room = None if cap is None else cap - used_today(db)
+        if held or (room is not None and room <= 0):
+            counts.update(state="waiting", why=held[0] if held else
+                          f"Meta's daily limit for this number ({cap:,} people a day) is reached — the rest goes out "
+                          "automatically as the limit frees up.")
+            _save_counts(db, batch_id, counts)
+            return counts
+        size = min(CHUNK, room or CHUNK, (budget - done) if budget else CHUNK)
+        chunk = db.all("SELECT r.*, c.full_name, o.primary_owner_id FROM batch_recipients r JOIN contacts c ON "
+                       "c.id = r.contact_id LEFT JOIN opportunities o ON o.id = r.opportunity_id WHERE r.batch_id = ? "
+                       "AND r.status = 'pending' ORDER BY r.id LIMIT ?", (batch_id, size))
+        if not chunk:
+            break
+        for r in chunk:
+            owner = db.one("SELECT id, full_name FROM users WHERE id = ? AND is_active = 1", (r["primary_owner_id"],)) \
+                if r["primary_owner_id"] else None
+            who = owner or actor
+            try:
+                m = send(db, actor, contact_id=r["contact_id"], opportunity_id=r["opportunity_id"],
+                         template_key=b_key(db, batch_id), variables={
+                             **variables, "name": (r["full_name"] or "there").split()[0],
+                             "sender": who["full_name"].split()[0],
+                             "phone": W.direct_number(db, who["id"]) or "+91 86868 78090"},
+                         batch_id=batch_id, system=True)
+                st = "failed" if m["status"] == "failed" else "sent"
+                db.update("batch_recipients", r["id"], {"status": st, "message_id": m["id"]})
+                counts[st] += 1
+            except ValidationError as e:
+                db.update("batch_recipients", r["id"], {"status": "suppressed",
+                                                        "reason": " ".join(str(v) for v in e.errors.values())[:300]})
+                counts["suppressed"] += 1
+            done += 1
+        counts.update(state="sending", why=None)
+        _save_counts(db, batch_id, counts)
+        if budget and done >= budget:
+            return counts
     counts["suppressed"] += db.scalar("SELECT COUNT(*) FROM batch_recipients WHERE batch_id = ? AND status = 'suppressed' "
                                       "AND reason = 'opted out'", (batch_id,))
+    counts.update(state="done", why=None)
     with db:
         db.update("batches", batch_id, {"status": "sent", "sent_at": now_iso(), "counts": json.dumps(counts),
                                         "updated_at": now_iso()})
-        audit.record(db, actor["id"], "batch.sent", "batch", batch_id, counts)
+        audit.record(db, actor["id"] if actor else None, "batch.sent", "batch", batch_id, counts)
     return counts
+
+
+def b_key(db, batch_id: int) -> str:
+    return db.scalar("SELECT template_key FROM batches WHERE id = ?", (batch_id,))
+
+
+def resume_batches(db) -> str:
+    """Every 10 minutes: carry on with batches still sending or waiting (after a restart, quiet hours or the daily
+    limit). A batch making progress right now is left alone."""
+    stale = to_iso(now_utc() - timedelta(minutes=STALE_MIN))
+    done = []
+    for b in db.all("SELECT id, counts, updated_at FROM batches WHERE status = 'approved' AND counts IS NOT NULL"):
+        c = json.loads(b["counts"] or "{}")
+        if c.get("state") == "waiting" or (c.get("state") == "sending" and (b["updated_at"] or "") < stale):
+            r = run_batch(db, b["id"], budget=3000)
+            done.append(f"#{b['id']} {r.get('state')} ({r.get('sent', 0)} sent)")
+    return "; ".join(done) or "nothing to resume"

@@ -19,11 +19,13 @@ META_CATEGORY = {
     "callback_request": "UTILITY", "incomplete_form": "UTILITY", "visit_confirm": "UTILITY",
     "call_thanks_seller": "UTILITY", "call_thanks_buyer": "UTILITY", "callback_confirm": "UTILITY",
     "docs_checklist": "UTILITY", "funds_proof": "UTILITY", "listing_live": "UTILITY", "shortlist_update": "UTILITY",
-    "next_steps": "UTILITY", "inactive_followup": "MARKETING", "market_update": "MARKETING", "optout_confirm": "REPLY",
+    "next_steps": "UTILITY", "welcome_direct": "UTILITY", "missed_call_direct": "UTILITY",
+    "thanks_direct_seller": "UTILITY", "thanks_direct_buyer": "UTILITY", "franchise_invite": "MARKETING",
+    "seller_valuation_invite": "MARKETING", "inactive_followup": "MARKETING", "market_update": "MARKETING", "optout_confirm": "REPLY",
 }
 # Example values Meta asks for when a template is submitted.
 SAMPLES = {"name": "Ravi", "sender": "Harika", "link": "https://team.salonshastra.com/f/i/abc123",
-           "expires": "30 Nov 2026", "when": "Sat 30 Nov, 11:00 AM", "area": "Kondapur"}
+           "expires": "30 Nov 2026", "when": "Sat 30 Nov, 11:00 AM", "area": "Kondapur", "phone": "+91 90148 17273"}
 MARKETING_WORDS = re.compile(r"\b(offer|discount|deal of|limited time|new salons available|still exploring|"
                              r"hurry|best price|free)\b", re.I)
 MAX_BODY = 1024

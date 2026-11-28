@@ -351,6 +351,10 @@ def integrations():
         return redirect(url_for("admin.integrations") + "#whatsapp")
     if act == "wa_connect":
         lines = messaging.connect_and_check(current_app.config)
+        for label, _ok, detail in lines:
+            if label == "_standing":
+                messaging.save_standing(db, __import__("json").loads(detail))
+        lines = [ln for ln in lines if ln[0] != "_standing"]
         audit.record(db, g.user["id"], "integration.whatsapp_connect", None, None, {"ok": all(l[1] for l in lines)})
         for label, ok_, detail in lines:
             flash(f"{'✅' if ok_ else '⚠️'} {label}: {detail}", "ok" if ok_ else "error")
@@ -376,6 +380,7 @@ def integrations():
                            CONNECTORS=IG.CONNECTORS, saved=IG.describe(db), from_server=from_server,
                            shown_token=shown_token, webhook_url=messaging.public_base(request) + "/webhooks/whatsapp",
                            failed=sum(1 for e in events if e["status"] == "failed"), WA_SETTINGS=messaging.WA_SETTINGS,
+                           st=messaging.standing(db),
                            team=db.all("SELECT id, full_name, role, wa_number, wa_phone_number_id FROM users WHERE "
                                        "is_active = 1 AND role <> 'finance' ORDER BY full_name"))
 

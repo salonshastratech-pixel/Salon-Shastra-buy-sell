@@ -89,4 +89,4 @@ def test_submit_all_templates_to_meta(db, login, monkeypatch):
     assert next(b for b in sent if b["name"] == "inactive_followup")["category"] == "MARKETING"
     alert = db.scalar("SELECT title FROM notifications WHERE kind = 'system' ORDER BY id DESC")
     assert "Sending the templates to Meta now" in page
-    assert "Templates sent to Meta for approval: 15" in alert and "market_update (Too many variables" in alert
+    assert "Templates sent to Meta for approval: 21" in alert and "market_update (Too many variables" in alert

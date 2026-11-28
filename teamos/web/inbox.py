@@ -251,15 +251,28 @@ def simulate():
 def batches():
     db = get_db()
     I.ensure_templates(db)
+    form, counted = {}, None
     if request.method == "POST":
         f = request.form
-        try:
-            bid = I.create_batch(db, g.user, f.get("name"), f.get("template_key"), f.get("audience"),
-                                 {k[4:]: v for k, v in f.items() if k.startswith("var_") and v.strip()})
-            flash("Batch drafted — check who is eligible, then a reviewer approves it.", "ok")
-            return redirect(url_for("inbox.batch", batch_id=bid))
-        except ValidationError as e:
-            flash(_msg(e), "error")
+        form = {k: v for k, v in f.items()}
+        form["f_stages"] = f.getlist("f_stages")
+        filters = {"kind": f.get("f_kind"), "status": f.get("f_status"), "stages": f.getlist("f_stages"),
+                   "city": f.get("f_city"), "locality": f.get("f_locality"), "source": f.get("f_source"),
+                   "owner_id": f.get("f_owner_id"), "temperature": f.get("f_temperature"),
+                   "idle_days": f.get("f_idle_days")}
+        filters = {k: v for k, v in filters.items() if v}
+        audience = f.get("audience") or "custom"
+        if f.get("action") == "count":
+            counted = I.audience_count(db, audience, filters) if audience in I.AUDIENCES else 0
+        else:
+            try:
+                bid = I.create_batch(db, g.user, f.get("name"), f.get("template_key"), audience,
+                                     {k[4:]: v for k, v in f.items() if k.startswith("var_") and v.strip()},
+                                     filters if audience == "custom" else None)
+                flash("Batch drafted — check who can receive it, then a reviewer approves it.", "ok")
+                return redirect(url_for("inbox.batch", batch_id=bid))
+            except ValidationError as e:
+                flash(_msg(e), "error")
     rows = db.all("SELECT b.*, u.full_name AS by_name, a.full_name AS approver_name FROM batches b LEFT JOIN users u ON "
                   "u.id = b.created_by LEFT JOIN users a ON a.id = b.approved_by ORDER BY b.id DESC")
     for r in rows:
@@ -268,8 +281,17 @@ def batches():
                  if I.batch_allowed(t)]
     for t in templates:
         t["fields"] = [p for p in messaging.placeholders(t["body"]) if p not in ("name", "sender")]
+    from ..domain import buyers as B
+    from ..domain import sellers as S
+    stages = list(dict.fromkeys([(k, "Owner · " + v) for k, v in S.STAGE_LABELS.items()]
+                                + [(k, "Buyer · " + v) for k, v in B.STAGE_LABELS.items()]))
     return render_template("inbox/batches.html", rows=rows, templates=templates, AUDIENCES=I.AUDIENCES,
-                           wa=messaging.whatsapp_status(current_app.config))
+                           wa=messaging.whatsapp_status(current_app.config), form=form, counted=counted,
+                           st=messaging.standing(db), stages=stages,
+                           owners=db.all("SELECT id, full_name FROM users WHERE is_active = 1 AND role <> 'finance' "
+                                         "ORDER BY full_name"),
+                           sources=[r["source"] for r in db.all("SELECT DISTINCT source FROM opportunities WHERE "
+                                                                "source IS NOT NULL ORDER BY source")])
 
 
 @bp.route("/batches/<int:batch_id>", methods=["GET", "POST"])
@@ -286,7 +308,12 @@ def batch(batch_id):
                 flash("Batch approved. Eligibility is checked again for every person at the moment of sending.", "ok")
             elif request.form.get("action") == "send":
                 c = I.send_batch(db, g.user, batch_id)
-                flash(f"Batch run: {c['sent']} sent, {c['suppressed']} suppressed, {c['failed']} failed.", "ok")
+                if c.get("state") == "done":
+                    flash(f"Batch sent: {c['sent']} sent, {c['suppressed']} skipped, {c['failed']} failed.", "ok")
+                elif c.get("state") == "waiting":
+                    flash(f"{c.get('sent', 0)} sent so far. {c.get('why')}", "warn")
+                else:
+                    flash("Sending started in the background — you can leave this page. Refresh to see progress.", "ok")
             elif request.form.get("action") == "cancel" and b["status"] in ("draft", "approved"):
                 if b["created_by"] != g.user["id"] and not user_can(db, g.user, "crm.assign"):
                     abort(403)
@@ -298,6 +325,7 @@ def batch(batch_id):
     t = I.template(db, b["template_key"])
     rows = I.batch_preview(db, batch_id)
     return render_template("inbox/batch.html", b=b, t=t, rows=rows, aud=json.loads(b["audience"]), AUDIENCES=I.AUDIENCES,
+                           s=I.batch_summary(db, batch_id),
                            can_approve=user_can(db, g.user, "crm.assign"), wa=messaging.whatsapp_status(current_app.config),
                            counts=json.loads(b["counts"]) if b["counts"] else None)
 

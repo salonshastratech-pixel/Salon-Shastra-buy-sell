@@ -203,6 +203,11 @@ def call(opp_id):
         flash(" ".join(e.errors.values()), "error")
         return _back(opp_id)
     flash("Call logged.", "ok")
+    from ..domain import inbox as _I
+    from ..domain import wa_auto as W
+    if f.get("marketing_ok") == "1":
+        _I.grant_marketing(db, g.user, opp["contact_id"], "verbal_on_call")
+    W.tell(W.after_call(db, g.user, opp_id, f.get("outcome")))   # automatic WhatsApp after every call
     # straight to the ready-to-send WhatsApp follow-ups for this stage and outcome
     return redirect(url_for("sellers.detail", opp_id=opp_id, after_call=f.get("outcome")) + "#quick")
 

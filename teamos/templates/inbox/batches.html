@@ -1,28 +1,38 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
-{% block title %}Message batches{% endblock %}
+{% block title %}Bulk messages{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>Message batches</h1><div class="sub">Reviewed outreach to a group. Anyone can draft; a team lead or admin approves; consent is re-checked for every person at the moment of sending.</div></div></div>
-<nav class="tabs"><a href="{{ url_for('inbox.index') }}" class="{{ 'on' if request.endpoint == 'inbox.index' }}">Conversations</a><a href="{{ url_for('inbox.batches') }}" class="{{ 'on' if request.endpoint != 'inbox.index' }}">Group messages</a></nav>
+<div class="ph"><div><h1>Bulk WhatsApp</h1><div class="sub">One message to a whole group — up to 10,000 people and more. Anyone drafts; a team lead or admin approves; consent is re-checked for every person at the moment of sending, and TeamOS keeps to Meta's daily limit by itself.</div></div></div>
+<nav class="tabs"><a href="{{ url_for('inbox.index') }}">Conversations</a><a href="{{ url_for('inbox.batches') }}" class="on">Group messages</a></nav>
 <div class="flash {{ 'ok' if wa.live else 'warn' }} small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
+{% include "inbox/_standing.html" %}
 
 <form method="post" class="card">{{ csrf() }}<h2>Draft a batch</h2>
   <div class="form-grid">
-    <div class="field"><label>Name</label><input name="name" required placeholder="e.g. West Hyderabad buyers — new listings"></div>
-    <div class="field"><label>Who</label><select name="audience">{% for k, (label, _c) in AUDIENCES.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></div>
-    <div class="field"><label>Template</label><select name="template_key" id="tpl">{% for t in templates %}<option value="{{ t.key }}" data-fields="{{ t.fields|join(',') }}">{{ t.name }}{{ ' — marketing' if t.category == 'marketing' }}</option>{% endfor %}</select></div>
-    <div class="field tplvar" data-var="area"><label>Area (for the market update)</label><input name="var_area"></div>
-    <div class="field tplvar" data-var="when"><label>When</label><input name="var_when"></div>
-    <div class="field tplvar" data-var="link"><label>Link</label><input name="var_link"></div>
-    <div class="field tplvar" data-var="expires"><label>Expires</label><input name="var_expires"></div>
+    <div class="field"><label>Name</label><input name="name" placeholder="e.g. Hyderabad investors — franchise invite" value="{{ form.name or '' }}"></div>
+    <div class="field"><label>Template</label><select name="template_key" id="tpl">{% for t in templates %}<option value="{{ t.key }}" data-fields="{{ t.fields|join(',') }}" {{ 'selected' if form.template_key == t.key }}>{{ t.name }}{{ ' — marketing' if t.category == 'marketing' }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Who</label><select name="audience">{% for k, (label, _c) in AUDIENCES.items() %}<option value="{{ k }}" {{ 'selected' if (form.audience or 'custom') == k }}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Side</label><select name="f_kind"><option value="">Both</option><option value="buyer" {{ 'selected' if form.f_kind == 'buyer' }}>Buyers / investors</option><option value="seller" {{ 'selected' if form.f_kind == 'seller' }}>Salon owners</option></select></div>
+    <div class="field"><label>Status</label><select name="f_status">{% for v, l in [('open', 'Open (active + on hold)'), ('active', 'Active'), ('holding', 'On hold / nurture'), ('closed', 'Closed (win-back)')] %}<option value="{{ v }}" {{ 'selected' if form.f_status == v }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Stages <span class="muted small">(optional, Ctrl-click for several)</span></label><select name="f_stages" multiple size="4">{% for k, l in stages %}<option value="{{ k }}" {{ 'selected' if k in (form.f_stages or []) }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>City</label><input name="f_city" value="{{ form.f_city or '' }}" placeholder="e.g. Hyderabad"></div>
+    <div class="field"><label>Area contains</label><input name="f_locality" value="{{ form.f_locality or '' }}" placeholder="e.g. Kondapur"></div>
+    <div class="field"><label>Lead temperature</label><select name="f_temperature"><option value="">Any</option>{% for v in ['hot', 'warm', 'normal', 'cold'] %}<option value="{{ v }}" {{ 'selected' if form.f_temperature == v }}>{{ v|capitalize }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Owner</label><select name="f_owner_id"><option value="">Anyone</option>{% for u in owners %}<option value="{{ u.id }}" {{ 'selected' if form.f_owner_id == u.id|string }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Source</label><select name="f_source"><option value="">Any</option>{% for s in sources %}<option value="{{ s }}" {{ 'selected' if form.f_source == s }}>{{ s|replace('_', ' ') }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Not contacted for (days)</label><input type="number" min="0" name="f_idle_days" value="{{ form.f_idle_days or '' }}" placeholder="e.g. 30"></div>
+    <div class="field tplvar" data-var="area"><label>Area (shown in the message)</label><input name="var_area" value="{{ form.var_area or '' }}"></div>
+    <div class="field tplvar" data-var="when"><label>When</label><input name="var_when" value="{{ form.var_when or '' }}"></div>
+    <div class="field tplvar" data-var="expires"><label>Expires</label><input name="var_expires" value="{{ form.var_expires or '' }}"></div>
   </div>
-  <button class="btn primary">Draft batch</button>
-  <p class="small muted">Marketing templates only reach people who gave marketing consent; service templates need contact consent. Opted-out and do-not-contact people are always excluded.</p></form>
+  {% if counted is not none %}<p class="flash ok small"><strong>{{ '{:,}'.format(counted) }} people</strong> match these filters (before consent checks).</p>{% endif %}
+  <div class="inline"><button class="btn" name="action" value="count">🔢 Count people</button> <button class="btn primary" name="action" value="draft">Draft batch</button></div>
+  <p class="small muted">"Who" presets ignore the filters; choose <em>Choose with filters</em> to use them. {name}, {sender} (the person's owner) and {phone} (the owner's direct number) are filled for each person. Marketing templates only reach people who gave marketing consent (ticked on a call, or replied UPDATES); service templates need contact consent. Opted-out and do-not-contact people are always excluded.</p></form>
 
 <div class="card flush"><div class="table-wrap"><table>
 <tr><th>Batch</th><th>Template</th><th>Status</th><th>By</th><th>Result</th></tr>
 {% for b in rows %}<tr class="row-link"><td><a href="{{ url_for('inbox.batch', batch_id=b.id) }}">{{ b.name }}</a></td><td>{{ b.template_key }}</td>
-  <td><span class="badge {{ 'ok' if b.status == 'sent' else 'info' if b.status == 'approved' else 'grey' }}">{{ b.status }}</span></td>
+  <td><span class="badge {{ 'ok' if b.status == 'sent' else 'info' if b.status == 'approved' else 'grey' }}">{{ 'sending' if b.counts_d and b.counts_d.state in ('sending', 'waiting') and b.status == 'approved' else b.status }}</span></td>
   <td class="small">{{ b.by_name }}{% if b.approver_name %} · approved by {{ b.approver_name }}{% endif %}</td>
-  <td class="small">{% if b.counts_d %}{{ b.counts_d.sent }} sent · {{ b.counts_d.suppressed }} suppressed · {{ b.counts_d.failed }} failed{% else %}—{% endif %}</td></tr>
+  <td class="small">{% if b.counts_d %}{{ b.counts_d.sent }} sent · {{ b.counts_d.suppressed }} skipped · {{ b.counts_d.failed }} failed{% else %}—{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="empty">No batches yet.</td></tr>{% endfor %}</table></div></div>
 {% endblock %}
