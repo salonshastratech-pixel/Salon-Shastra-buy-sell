@@ -116,6 +116,17 @@
   </div>
 
   <div>
+    {% if opp.phone_normalized and not opp.do_not_contact %}
+    <div class="card offer-card" id="models">
+      <div class="card-h"><h2>📊 Franchise &amp; Partnership Models</h2></div>
+      <p class="small">After the conversation, send our two models (Powered by Salon Shastra / Your own brand) with fees,
+        the launch roadmap and case studies. WhatsApp opens with the message ready — just press send.</p>
+      <form method="post" action="{{ url_for('buyers.send_models', opp_id=opp.id) }}" target="_blank">{{ csrf() }}
+        <button class="btn primary offer-go">📤 Send on WhatsApp</button></form>
+      <div class="small muted offer-status">{% if offer.sent %}Sent {{ offer.sent|rel }}{% if offer.opened %} · <strong class="ok-text">opened {{ offer.opened|rel }}</strong>{% if offer.opens > 1 %} ({{ offer.opens }} times){% endif %}{% elif offer.sent %} · not opened yet{% endif %}{% else %}Not sent yet{% endif %}
+        · <a href="{{ url_for('main.franchise_models') }}" target="_blank" rel="noopener">preview</a></div>
+    </div>
+    {% endif %}
     <div class="card">
       <h2>Contact</h2>
       <p><strong>{{ opp.contact_name }}</strong><br>{% if opp.phone_normalized and not opp.do_not_contact %}<a class="mono tel" href="{{ opp.phone_normalized|tel }}" data-call-log>{{ opp.phone_normalized }}</a>{% else %}<span class="mono">{{ opp.phone_normalized }}</span>{% endif %}{% if opp.email %}<br>{{ opp.email }}{% endif %}</p>

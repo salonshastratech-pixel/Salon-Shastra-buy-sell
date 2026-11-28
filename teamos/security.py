@@ -121,7 +121,8 @@ def mfa_required(user: dict) -> bool:
     return user["role"] in roles or bool(user.get("mfa_enabled_at"))
 
 
-MFA_EXEMPT = {"auth.mfa", "auth.mfa_setup", "auth.logout", "static", "main.healthz", "main.privacy", "main.data_deletion"}
+MFA_EXEMPT = {"auth.mfa", "auth.mfa_setup", "auth.logout", "static", "main.healthz", "main.privacy", "main.data_deletion", "main.offer_deck",
+              "main.franchise_models"}
 
 
 def enforce_mfa():

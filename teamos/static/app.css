@@ -1273,3 +1273,7 @@ html[data-theme="dark"] .tag { color: #ffb48a; background: rgba(255, 138, 76, .1
 .legal ul, .legal ol { padding-left: 20px; }
 .legal li { margin-bottom: 6px; }
 .legal-links { margin-top: 6px; }
+
+/* investor deck: one-click send */
+.offer-card .offer-go { width: 100%; justify-content: center; margin: 4px 0 8px; }
+.ok-text { color: var(--ok); }

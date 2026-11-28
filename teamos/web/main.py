@@ -232,6 +232,31 @@ def data_deletion():
     return _legal("public/data_deletion.html")
 
 
+@bp.route("/m/<tok>")
+def offer_deck(tok):
+    """The investor's personal link to the Franchise & Partnership Models: noted on their record, then the PDF."""
+    from flask import current_app, send_from_directory
+
+    from ..domain import offer as OF
+    oid = OF.opp_from_token(tok)
+    if oid:
+        try:
+            OF.mark_opened(get_db(), oid)
+        except Exception:  # noqa: BLE001 — the investor always gets the deck
+            pass
+    resp = send_from_directory(current_app.static_folder, OF.DECK_FILE, mimetype="application/pdf",
+                               download_name=OF.DECK_NAME, as_attachment=False)
+    resp.headers["Cache-Control"] = "private, max-age=300"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+@bp.route("/franchise-models")
+def franchise_models():
+    """The same deck without tracking - for WhatsApp groups, ads and the website."""
+    return redirect(url_for("static", filename="brand/salon-shastra-franchise-models.pdf"))
+
+
 @bp.route("/healthz")
 def healthz():
     """Uptime check for monitoring. Reveals no business data."""

@@ -145,7 +145,32 @@ def detail(opp_id):
         ctx["unblock"] = MM.unblock_suggestions(db, opp)
     from ..domain import timeline as TL
     ctx.update(crm_timeline=TL.build(db, opp), lead_speed=TL.speed(opp))
+    from ..domain import offer as OF
+    ctx["offer"] = OF.status(db, opp_id)
     return render_template("buyers/detail.html", **ctx)
+
+
+@bp.route("/<int:opp_id>/send-models", methods=["POST"])
+@require("crm.log_activity")
+def send_models(opp_id):
+    """One click: WhatsApp opens to the investor with a personal message and their own link to the Franchise &
+    Partnership Models; the send is recorded and a follow-up call is planned."""
+    from urllib.parse import quote
+
+    from .. import messaging
+    from ..domain import offer as OF
+    db = get_db()
+    opp = B.load(db, opp_id)
+    if not opp or not OF.for_record(opp):
+        abort(404)
+    if opp.get("do_not_contact"):
+        flash("This person asked not to be contacted.", "error")
+        return redirect(url_for("buyers.detail", opp_id=opp_id))
+    link = messaging.public_base(request) + url_for("main.offer_deck", tok=OF.token(opp_id))
+    OF.mark_sent(db, g.user, opp)
+    text = OF.message(opp, g.user["full_name"].split()[0], link)
+    digits = "".join(ch for ch in (opp.get("phone_normalized") or "") if ch.isdigit())
+    return redirect(f"https://wa.me/{digits}?text={quote(text)}" if digits else f"https://wa.me/?text={quote(text)}")
 
 
 def _back(opp_id, tab=None):
