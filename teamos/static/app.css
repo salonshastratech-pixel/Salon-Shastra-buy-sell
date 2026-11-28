@@ -1277,3 +1277,6 @@ html[data-theme="dark"] .tag { color: #ffb48a; background: rgba(255, 138, 76, .1
 /* investor deck: one-click send */
 .offer-card .offer-go { width: 100%; justify-content: center; margin: 4px 0 8px; }
 .ok-text { color: var(--ok); }
+form[action$="/send-models"] .cbtn { width: auto; padding: 0 9px; font-size: 11.5px; font-weight: 700; color: var(--brand); border-color: var(--brand); }
+html[data-theme="dark"] form[action$="/send-models"] .cbtn { color: #ffb48a; border-color: rgba(255, 180, 138, .55); }
+.quick-deck { border: 1px dashed var(--brand); border-radius: 12px; padding: 10px 12px; }

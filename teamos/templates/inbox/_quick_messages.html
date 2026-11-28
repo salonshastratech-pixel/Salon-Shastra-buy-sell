@@ -6,6 +6,12 @@
   {% if not _after %}<details class="disclose"><summary><strong>Quick WhatsApp messages</strong> <span class="small muted">— {{ qm['items']|length }} ready for this stage</span></summary>{% endif %}
   <div class="card-h">{% if _after %}<h2>Call logged — send a WhatsApp follow-up</h2>{% endif %}
     <span class="small muted">From {{ qm.sending_from }}{% if qm.test_only %} · <span class="badge grey">test-only</span>{% endif %}</span></div>
+  {% if _after and opp.kind == 'buyer' and opp.phone_normalized and not opp.do_not_contact %}
+  <div class="quick-item quick-deck">
+    <div class="quick-head"><strong>📊 Franchise &amp; Partnership Models</strong> <span class="small muted">Our two models with fees, roadmap and case studies — opens your WhatsApp with the message and their own link</span></div>
+    <form method="post" action="{{ url_for('buyers.send_models', opp_id=opp.id) }}" target="_blank" class="inline">{{ _csrf() }}<button class="btn primary">📤 Send the models</button></form>
+  </div>
+  {% endif %}
   {% for q in qm['items'] %}
   <div class="quick-item">
     <div class="quick-head"><strong>{{ q.label }}</strong> <span class="small muted">{{ q.why }}</span></div>

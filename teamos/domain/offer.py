@@ -13,7 +13,7 @@ from ..timeutil import IST, now_utc, to_iso
 from . import tasks as T
 
 DECK_FILE = "brand/salon-shastra-franchise-models.pdf"
-DECK_NAME = "Salon Shastra – Franchise & Partnership Models.pdf"
+DECK_NAME = "Salon Shastra - Franchise and Partnership Models.pdf"
 TITLE = "Franchise & Partnership Models"
 SENT = f"Sent the {TITLE} on WhatsApp"
 OPENED = f"Opened the {TITLE}"

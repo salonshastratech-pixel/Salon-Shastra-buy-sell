@@ -150,7 +150,7 @@ def detail(opp_id):
     return render_template("buyers/detail.html", **ctx)
 
 
-@bp.route("/<int:opp_id>/send-models", methods=["POST"])
+@bp.route("/<int:opp_id>/send-models", methods=["GET", "POST"])
 @require("crm.log_activity")
 def send_models(opp_id):
     """One click: WhatsApp opens to the investor with a personal message and their own link to the Franchise &
@@ -159,6 +159,8 @@ def send_models(opp_id):
 
     from .. import messaging
     from ..domain import offer as OF
+    if request.method == "GET":          # refreshed / opened directly: nothing is sent twice
+        return redirect(url_for("buyers.detail", opp_id=opp_id) + "#models")
     db = get_db()
     opp = B.load(db, opp_id)
     if not opp or not OF.for_record(opp):

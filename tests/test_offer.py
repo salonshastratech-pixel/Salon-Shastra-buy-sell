@@ -61,3 +61,19 @@ def test_opening_the_link_is_noted_and_the_owner_told_once(app, db, login):
     bad = anon.get("/m/not-a-real-token")
     assert bad.status_code == 200 and bad.mimetype == "application/pdf"                  # deck always shown
     assert anon.get("/franchise-models").status_code == 302
+
+
+def test_offered_right_after_an_investor_call_and_safe_to_reopen(db, login):
+    bid = _investor(db, "9300220004")
+    c = login("buyer@t.test")
+    after = c.get(f"/buyers/{bid}?after_call=connected").data.decode()
+    assert "quick-deck" in after and "📤 Send the models" in after
+    r = c.get(f"/buyers/{bid}/send-models")                       # refreshed / opened directly
+    assert r.status_code == 302 and r.headers["Location"].endswith(f"/buyers/{bid}#models")
+    assert db.scalar("SELECT COUNT(*) FROM activities WHERE entity_id = ? AND body = ?", (bid, OF.SENT)) == 0
+    assert "📊 Models" in c.get("/buyers/").data.decode()
+    admin = user(db, "admin@t.test")
+    sid = S.create_lead(db, admin, {"full_name": "Lakshmi", "phone": "9300220005", "salon_name": "Glow",
+                                    "city": "Hyderabad", "locality": "Kondapur", "source": "manual_call",
+                                    "consent_contact": "1", "owner_id": str(admin["id"])})["opportunity_id"]
+    assert "quick-deck" not in login("seller@t.test").get(f"/sellers/{sid}?after_call=connected").data.decode()
