@@ -106,6 +106,8 @@ def submit_all(db, actor_id: int | None, config) -> dict:
     token = messaging._cfg("WHATSAPP_ACCESS_TOKEN", config)
     if not (waba and token):
         raise ValueError("Fill in the WhatsApp Business account ID and access token in Integrations first.")
+    from .domain import inbox as _I
+    _I.ensure_templates(db)                     # built-in templates added since the last visit are included
     have = {m.get("name") for m in fetch_meta_templates(config)}
     out = {"submitted": [], "already": 0, "failed": []}
     for t in db.all("SELECT * FROM message_templates WHERE status IN ('approved_local', 'provider_approved') ORDER BY key"):

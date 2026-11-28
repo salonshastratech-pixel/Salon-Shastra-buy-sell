@@ -57,6 +57,7 @@ def schedule_periodic(db) -> None:
     enqueue(db, "lead_time_backfill", dedupe_key="lead_time_backfill:v1")  # once
     enqueue(db, "wa_nudges", dedupe_key="wa_nudges:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
     enqueue(db, "wa_standing", dedupe_key="wa_standing:" + n.strftime("%Y%m%d") + str(n.hour // 6))  # 4 a day
+    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v2")  # once: new templates go to Meta
     enqueue(db, "batch_resume", dedupe_key="batch_resume:" + ten.strftime("%Y%m%d%H%M"))  # every 10 min
 
 
@@ -136,6 +137,26 @@ def wa_standing(db, payload) -> str:
         return st["error"]
     messaging.save_standing(db, st)
     return f"tier {st.get('tier')}, quality {st.get('quality')}"
+
+
+@handler("meta_submit_new")
+def meta_submit_new(db, payload) -> str:
+    """One-off after an update that adds templates: submit the ones Meta does not have yet, tell the admins."""
+    from flask import current_app, has_app_context
+
+    from . import messaging
+    from . import meta_templates as MT
+    cfg = current_app.config if has_app_context() else None
+    if not (messaging._cfg("WHATSAPP_BUSINESS_ACCOUNT_ID", cfg) and messaging._cfg("WHATSAPP_ACCESS_TOKEN", cfg)):
+        return "WhatsApp not set up - nothing submitted"
+    r = MT.submit_all(db, None, cfg)
+    msg = (f"New WhatsApp templates sent to Meta for approval: {len(r['submitted'])}"
+           + (f" ({', '.join(r['submitted'])})" if r["submitted"] else "")
+           + (f"; refused: " + "; ".join(f"{n} ({w})" for n, w in r["failed"]) if r["failed"] else "")
+           + ". Press Check with Meta once they are approved.")
+    for u in db.all("SELECT id FROM users WHERE role = 'super_admin' AND is_active = 1"):
+        T.notify(db, u["id"], "system", msg[:480], "/admin/templates")
+    return msg[:480]
 
 
 @handler("batch_resume")

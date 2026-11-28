@@ -290,6 +290,15 @@ def meta_standing(config=None) -> dict:
         ok, h = _graph("GET", f"{waba}?fields=health_status", token)
         if ok and h.get("health_status"):
             out["can_send"] = (h["health_status"] or {}).get("can_send_message")
+        if not out.get("tier"):
+            # Meta now sets the daily limit for the whole business portfolio, not per number
+            ok, ob = _graph("GET", f"{waba}?fields=owner_business_info", token)
+            biz = ((ob or {}).get("owner_business_info") or {}).get("id") if ok else None
+            if biz:
+                ok, lim = _graph("GET", f"{biz}?fields=whatsapp_business_manager_messaging_limit", token)
+                if ok and lim.get("whatsapp_business_manager_messaging_limit"):
+                    out["tier"] = lim["whatsapp_business_manager_messaging_limit"]
+                    out["tier_source"] = "business portfolio"
     return out
 
 
