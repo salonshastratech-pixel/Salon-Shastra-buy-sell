@@ -1288,3 +1288,5 @@ html[data-theme="dark"] form[action$="/send-models"] .cbtn { color: #ffb48a; bor
 .kpis.card .kpi strong { font-size: 20px; }
 .progress { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin: -4px 0 14px; }
 .progress > span { display: block; height: 100%; background: var(--primary); border-radius: 99px; transition: width .4s; }
+.limit-form { flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.limit-form label { flex-basis: 100%; }

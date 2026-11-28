@@ -184,3 +184,19 @@ def test_marketing_batch_skips_people_without_marketing_consent(app, db, login):
     bid = int(r.headers["Location"].rstrip("/").split("/")[-1])
     s = I.batch_summary(db, bid)
     assert s["total"] == 1 and s["eligible_now"] == 0 and s["no_consent"] == 1 and bid0
+
+
+def test_admin_enters_the_daily_limit_when_meta_does_not_report_it(app, db, login):
+    messaging.save_standing(db, {"tier": None, "quality": "GREEN", "verification": "verified", "checked_at": now_iso()})
+    assert messaging.daily_cap(db) == 250
+    admin = login("admin@t.test")
+    page = admin.get("/admin/integrations").data.decode()
+    assert "Messaging limit" in page and 'value="wa_limit"' in page
+    admin.post("/admin/integrations", {"action": "wa_limit", "tier": "TIER_2K"})
+    assert messaging.daily_cap(db) == 2000
+    assert "2,000 people a day (entered from WhatsApp Manager)" in admin.get("/inbox/batches").data.decode()
+    assert 'value="wa_limit"' not in admin.get("/inbox/batches").data.decode()          # only on Integrations
+    admin.post("/admin/integrations", {"action": "wa_limit", "tier": "TIER_BOGUS"})
+    assert messaging.daily_cap(db) == 2000
+    messaging.save_standing(db, {"tier": "TIER_10K", "checked_at": now_iso()})       # Meta's own figure wins
+    assert messaging.daily_cap(db) == 10000

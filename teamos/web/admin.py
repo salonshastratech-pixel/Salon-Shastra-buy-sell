@@ -349,6 +349,13 @@ def integrations():
                   + (f" — {res.get('detail')}" if res.get("detail") else ""),
                   "ok" if res["status"] != "failed" else "error")
         return redirect(url_for("admin.integrations") + "#whatsapp")
+    if act == "wa_limit":
+        try:
+            messaging.set_manual_limit(db, g.user, request.form.get("tier") or None)
+            flash("Daily WhatsApp limit saved — bulk sending now keeps to it.", "ok")
+        except ValueError as e:
+            flash(str(e), "error")
+        return redirect(url_for("admin.integrations") + "#standing")
     if act == "wa_connect":
         lines = messaging.connect_and_check(current_app.config)
         for label, _ok, detail in lines:
@@ -380,7 +387,8 @@ def integrations():
                            CONNECTORS=IG.CONNECTORS, saved=IG.describe(db), from_server=from_server,
                            shown_token=shown_token, webhook_url=messaging.public_base(request) + "/webhooks/whatsapp",
                            failed=sum(1 for e in events if e["status"] == "failed"), WA_SETTINGS=messaging.WA_SETTINGS,
-                           st=messaging.standing(db),
+                           st=messaging.standing(db), can_set_limit=True, LIMITS=messaging.LIMIT_CHOICES,
+                           TIER_LABEL=messaging.TIER_LABEL,
                            team=db.all("SELECT id, full_name, role, wa_number, wa_phone_number_id FROM users WHERE "
                                        "is_active = 1 AND role <> 'finance' ORDER BY full_name"))
 

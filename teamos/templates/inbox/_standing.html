@@ -1,4 +1,11 @@
+{% from "macros.html" import csrf %}
 {# Salon Shastra's standing with Meta: quality, daily limit, verification. `st` = messaging.standing(db) #}
+{% macro limit_form() %}
+  <form method="post" action="{{ url_for('admin.integrations') }}#standing" class="inline limit-form">{{ csrf() }}<input type="hidden" name="action" value="wa_limit">
+    <label class="small" for="wa-tier">Meta doesn't report the daily limit to apps any more. Copy it from <strong>WhatsApp Manager → Overview → Messaging limit</strong>:</label>
+    <select name="tier" id="wa-tier"><option value="">Not set (assume 250)</option>{% for k in LIMITS %}<option value="{{ k }}" {{ 'selected' if st and st.manual == k }}>{{ TIER_LABEL[k] }}</option>{% endfor %}</select>
+    <button class="btn sm">Save limit</button></form>
+{% endmacro %}
 <div class="card standing" id="standing">
   <div class="card-h"><h2>WhatsApp standing with Meta</h2>
     {% if st %}<span class="small muted">checked {{ st.checked_at|ist('%d %b, %I:%M %p') }}</span>{% endif %}</div>
@@ -11,7 +18,9 @@
   </div>
   <p class="small muted">{{ st.number }}{% if st.throughput %} · speed {{ st.throughput|lower }}{% endif %}{% if st.can_send %} · sending {{ st.can_send|lower }}{% endif %}.
     Meta raises the daily limit (250 → 1,000 → 10,000 → 100,000) by itself when quality stays high and you use most of the limit; business verification is needed beyond 250.</p>
+  {% if can_set_limit and not st.from_meta %}{{ limit_form() }}{% endif %}
   {% else %}
+  {% if can_set_limit %}{{ limit_form() }}{% endif %}
   <p class="small muted">Not checked yet. An admin presses <strong>Connect &amp; check with Meta</strong> in Integrations; after that it refreshes every 6 hours. Until then TeamOS assumes Meta's starting limit of 250 people a day.</p>
   {% endif %}
 </div>

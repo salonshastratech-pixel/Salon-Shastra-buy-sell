@@ -314,18 +314,51 @@ def save_standing(db, st: dict) -> None:
                                                "updated_at": now_iso()})
 
 
+LIMIT_KEY = "WHATSAPP_DAILY_LIMIT"      # entered by an admin from WhatsApp Manager when Meta's API doesn't say
+LIMIT_CHOICES = ["TIER_250", "TIER_1K", "TIER_2K", "TIER_10K", "TIER_100K", "TIER_UNLIMITED"]
+
+
+def manual_limit(db) -> str | None:
+    v = db.scalar("SELECT value FROM integration_settings WHERE key = ?", (LIMIT_KEY,))
+    return v if v in TIER_CAP else None
+
+
+def set_manual_limit(db, actor, tier: str | None) -> None:
+    from . import audit
+    from .timeutil import now_iso
+    if tier and tier not in LIMIT_CHOICES:
+        raise ValueError("Choose a limit from the list.")
+    ex = db.one("SELECT id FROM integration_settings WHERE key = ?", (LIMIT_KEY,))
+    with db:
+        if ex:
+            db.update("integration_settings", ex["id"], {"value": tier or "", "updated_by": actor["id"],
+                                                         "updated_at": now_iso()})
+        else:
+            db.insert("integration_settings", {"key": LIMIT_KEY, "value": tier or "", "is_secret": 0,
+                                               "updated_by": actor["id"], "updated_at": now_iso()})
+        audit.record(db, actor["id"], "integration.whatsapp_limit", None, None, {"tier": tier})
+
+
 def standing(db) -> dict | None:
-    """Last saved standing, with plain-language labels and the daily limit."""
+    """Last saved standing, with plain-language labels and the daily limit (Meta's figure first, else the one an
+    admin entered from WhatsApp Manager, else Meta's starting 250)."""
     raw = db.scalar("SELECT value FROM integration_settings WHERE key = ?", (STANDING_KEY,))
-    if not raw:
-        return None
+    manual = manual_limit(db)
     try:
-        st = json.loads(raw)
+        st = json.loads(raw) if raw else {}
     except ValueError:
+        st = {}
+    if not st and not manual:
         return None
     tier = st.get("tier")
-    st["cap"] = TIER_CAP.get(tier, 250) if tier else 250
-    st["tier_label"] = TIER_LABEL.get(tier, tier or "not reported (assume 250 a day)")
+    st["manual"] = manual
+    if tier:
+        st["cap"], st["tier_label"] = TIER_CAP.get(tier, 250), TIER_LABEL.get(tier, tier)
+    elif manual:
+        st["cap"], st["tier_label"] = TIER_CAP[manual], TIER_LABEL[manual] + " (entered from WhatsApp Manager)"
+    else:
+        st["cap"], st["tier_label"] = 250, "not reported by Meta (assuming 250 a day)"
+    st["from_meta"] = bool(tier)
     return st
 
 
