@@ -2,7 +2,7 @@
 {% block title %}Bulk messages{% endblock %}
 {% block content %}
 <div class="ph"><div><h1>Bulk WhatsApp</h1><div class="sub">One message to a whole group — up to 10,000 people and more. Anyone drafts; a team lead or admin approves; consent is re-checked for every person at the moment of sending, and TeamOS keeps to Meta's daily limit by itself.</div></div></div>
-<nav class="tabs"><a href="{{ url_for('inbox.index') }}">Conversations</a><a href="{{ url_for('inbox.batches') }}" class="on">Group messages</a></nav>
+{% include "whatsapp/_nav.html" %}
 <div class="flash {{ 'ok' if wa.live else 'warn' }} small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
 {% include "inbox/_standing.html" %}
 

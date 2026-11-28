@@ -1,19 +1,22 @@
-"""Automatic WhatsApp follow-ups, so no call or stage is left without a message.
+"""Automatic WhatsApp follow-ups through the company's WhatsApp API number, so no call, stage or form is left without
+a message — and every message carries the name and direct number of the team member responsible for the next step
+(the person the next call-back / follow-up is assigned to, else the record's owner, else the caller).
 
-* After every call (connected or not) the right message goes out at once through the company's WhatsApp API number,
-  signed by the person who made the call and carrying their direct number, so the prospect knows who to reach.
-  (Team members keep their own numbers for regular chats.)
-* When a record reaches certain stages, the stage message goes out (documents checklist, listing live, shortlist…).
-* Every 15 minutes (daytime only): a welcome to brand-new leads, reminders the day before a visit, and a nudge for
-  forms left unfinished for two days.
+* After every call: missed-call message, thank-you, call-back confirmation, stage message or next steps — and, if the
+  person has not filled their detailed form yet, their personal form link right after the call.
+* When a record reaches a stage: that stage's message (documents checklist, listing live, shortlist, proof of funds…).
+* Every 15 minutes (daytime only): welcome for new leads, the form link for people spoken to who never got one,
+  reminders (with a fresh link — half-filled answers carry over) for forms not finished in 2 days (at most 3), and a
+  reminder the day before a visit or meeting.
 
-Every message still passes the normal gate (consent, opt-out, do-not-contact, approved template, at most 3 a day), the
-same message is never repeated to a person within its repeat window, and each automation can be paused by an admin.
-In test mode nothing leaves the server.
+Every message passes the normal gate (consent, opt-out, do-not-contact, approved template, at most 3 a day), the same
+message is never repeated within its window, and each automation can be paused by an admin. Customer messages start
+after GO LIVE; tests and the local QA copy rehearse them with the mock provider.
 """
 from __future__ import annotations
 
 import logging
+import os
 from datetime import timedelta
 
 from .. import messaging
@@ -24,12 +27,29 @@ from .errors import ValidationError
 
 log = logging.getLogger("teamos.wa_auto")
 AFTER_CALL, STAGE, NUDGES = "wa_after_call", "wa_stage", "wa_nudges"
+COMPANY_NUMBER = "+91 86868 78090"
 
-# what to send, best first: the version with the caller's direct number, then the older approved wording
-MISSED = ["missed_call_direct", "callback_request"]
-THANKS = {"seller": ["thanks_direct_seller", "call_thanks_seller"], "buyer": ["thanks_direct_buyer", "call_thanks_buyer"]}
+# every message's version with the responsible person's direct number (used first once Meta approves it)
+DIRECT = {"callback_request": "missed_call_direct", "enquiry_ack": "welcome_direct",
+          "call_thanks_seller": "thanks_direct_seller", "call_thanks_buyer": "thanks_direct_buyer",
+          "callback_confirm": "callback_confirm_direct", "visit_confirm": "visit_reminder_direct",
+          "next_steps": "next_steps_direct", "docs_checklist": "docs_checklist_direct",
+          "funds_proof": "funds_proof_direct", "listing_live": "listing_live_direct",
+          "shortlist_update": "shortlist_update_direct", "deep_form_link": "form_link_direct",
+          "incomplete_form": "form_reminder_direct"}
+BASE = {v: k for k, v in DIRECT.items()}
+FORM_KEYS = ["form_link_direct", "deep_form_link"]
+FORM_REMINDER_KEYS = ["form_reminder_direct", "deep_form_link"]
+FORM_FOR = {"seller": "seller_deep", "buyer": "buyer_deep"}
+FORM_STAGES = {"new", "contact_attempted", "connected", "basic_qualified", "requirements_captured", "form_sent"}
+MAX_FORM_REMINDERS = 3
+
 SKIP_AT_STAGE = {"form", "enquiry_ack", "callback_request", "call_thanks_seller", "call_thanks_buyer", "visit_confirm",
                  "incomplete_form"}   # handled by the call / welcome / reminder messages instead
+REPEAT_HOURS = {"callback_request": 20, "callback_confirm": 2, "next_steps": 72, "visit_confirm": 20,
+                "incomplete_form": 44, "enquiry_ack": 24 * 365, "deep_form_link": 44}
+DEFAULT_REPEAT_H = 24 * 30   # thank-you and stage messages: once a month at most
+NEW_LEAD_WINDOW_H = 14       # welcome only leads that arrived recently (never the old imported list)
 
 
 def _stage_map(side: dict) -> dict:
@@ -41,10 +61,6 @@ def _stage_messages() -> dict:
     """Every stage's message = the first stage suggestion that is not a call/welcome/reminder message."""
     from . import quick_messages as Q
     return {"seller": _stage_map(Q.SELLER), "buyer": _stage_map(Q.BUYER)}
-REPEAT_HOURS = {"missed_call_direct": 20, "callback_request": 20, "callback_confirm": 2, "next_steps": 72,
-                "visit_confirm": 20, "incomplete_form": 24 * 5, "enquiry_ack": 24 * 365}
-DEFAULT_REPEAT_H = 24 * 30   # thank-you and stage messages: once a month at most
-NEW_LEAD_WINDOW_H = 14       # welcome only leads that arrived recently (never the old imported list)
 
 
 def enabled(db, key: str) -> bool:
@@ -58,7 +74,6 @@ def enabled(db, key: str) -> bool:
 
 def live_or_rehearsal(cfg) -> bool:
     """Automatic messages run once WhatsApp is live (GO LIVE); tests and the local QA copy may rehearse them."""
-    import os
     if cfg is not None and (cfg.get("TESTING") or cfg.get("AUTO_WHATSAPP_REHEARSAL")):
         return True
     if os.environ.get("AUTO_WHATSAPP_REHEARSAL") == "1":
@@ -77,6 +92,37 @@ def direct_number(db, user_id) -> str | None:
     return raw or None
 
 
+def with_direct(keys: list[str]) -> list[str]:
+    """[x] -> [x_direct, x]: the version with the direct number first."""
+    out = []
+    for k in keys:
+        for x in ([DIRECT[k], k] if k in DIRECT else [k]):
+            if x not in out:
+                out.append(x)
+    return out
+
+
+def twins(key: str) -> list[str]:
+    """A message and its direct-number version count as the same message."""
+    base = BASE.get(key, key)
+    return [DIRECT[base], base] if base in DIRECT else [key]
+
+
+def responsible(db, opp: dict, fallback: dict | None = None) -> dict | None:
+    """Who the customer should reach: the person the next open task is assigned to, else the owner, else the caller."""
+    uid = db.scalar("SELECT assignee_id FROM tasks WHERE entity_type = 'opportunity' AND entity_id = ? AND "
+                    "status = 'open' AND assignee_id IS NOT NULL ORDER BY COALESCE(due_at, '9999') LIMIT 1",
+                    (opp["id"],)) or opp.get("primary_owner_id")
+    u = db.one("SELECT * FROM users WHERE id = ? AND is_active = 1 AND role <> 'finance'", (uid,)) if uid else None
+    return u or fallback
+
+
+def variables_for(db, person: dict | None, opp: dict) -> dict:
+    first = ((opp.get("contact_name") or "").split() or ["there"])[0]
+    return {"name": first, "sender": (person["full_name"].split()[0] if person else "Salon Shastra"),
+            "phone": (direct_number(db, person["id"]) if person else None) or COMPANY_NUMBER}
+
+
 def _recent(db, contact_id: int, keys: list[str], hours: float) -> bool:
     phone = db.scalar("SELECT phone_normalized FROM contacts WHERE id = ?", (contact_id,))
     if not phone:
@@ -87,15 +133,7 @@ def _recent(db, contact_id: int, keys: list[str], hours: float) -> bool:
         "m.status NOT IN ('failed','suppressed')", (phone, *keys, to_iso(now_utc() - timedelta(hours=hours)))))
 
 
-def twins(key: str) -> list[str]:
-    """The newer version of a message counts as the same message."""
-    for group in [MISSED, *THANKS.values(), ["welcome_direct", "enquiry_ack"]]:
-        if key in group:
-            return group
-    return [key]
-
-
-def _pick(db, keys: list[str], variables: dict):
+def pick(db, keys: list[str], variables: dict):
     live = messaging.whatsapp_status(I._config())["live"]
     for k in keys:
         t = I.template(db, k)
@@ -105,14 +143,13 @@ def _pick(db, keys: list[str], variables: dict):
 
 
 def _send(db, sender: dict, opp: dict, keys: list[str], extra: dict | None = None, why: str = "") -> dict:
-    """Send the first usable template of `keys` to this record's contact. Never raises."""
-    first = ((opp.get("contact_name") or "").split() or ["there"])[0]
-    v = {"name": first, "sender": sender["full_name"].split()[0],
-         "phone": direct_number(db, sender["id"]) or "+91 86868 78090", **(extra or {})}
-    t = _pick(db, keys, v)
+    """Send the first usable template of `keys` (direct-number versions first). Never raises."""
+    keys = with_direct(keys)
+    v = {**variables_for(db, sender, opp), **(extra or {})}
+    t = pick(db, keys, v)
     if not t:
         return {"status": "skipped", "why": "no approved template for this message yet"}
-    hours = max(REPEAT_HOURS.get(k, DEFAULT_REPEAT_H) for k in keys)
+    hours = max(REPEAT_HOURS.get(BASE.get(k, k), DEFAULT_REPEAT_H) for k in keys)
     if _recent(db, opp["contact_id"], keys, hours):
         return {"status": "skipped", "why": "already sent recently — not repeated", "label": t["name"]}
     try:
@@ -128,34 +165,99 @@ def _send(db, sender: dict, opp: dict, keys: list[str], extra: dict | None = Non
 
 
 def _opp(db, opp_id):
-    return db.one("SELECT o.*, c.full_name AS contact_name, c.do_not_contact FROM opportunities o JOIN contacts c ON "
-                  "c.id = o.contact_id WHERE o.id = ?", (opp_id,))
+    return db.one("SELECT o.*, c.full_name AS contact_name, c.do_not_contact, c.phone_normalized FROM opportunities o "
+                  "JOIN contacts c ON c.id = o.contact_id WHERE o.id = ?", (opp_id,))
 
 
-def after_call(db, actor: dict, opp_id: int, outcome: str) -> dict:
-    """The message that follows a logged call. Returns {status: sent|blocked|skipped|off, label, why}."""
+# -- the detailed form ----------------------------------------------------------------------
+def form_done(db, opp: dict) -> bool:
+    return bool(db.scalar("SELECT COUNT(*) FROM form_invitations WHERE opportunity_id = ? AND template_key = ? AND "
+                          "status IN ('submitted','accepted','more_info_required')",
+                          (opp["id"], FORM_FOR.get(opp["kind"]))))
+
+
+def open_form(db, opp: dict) -> dict | None:
+    return db.one("SELECT * FROM form_invitations WHERE opportunity_id = ? AND template_key = ? AND status IN "
+                  "('sent','opened','started') AND expires_at > ? ORDER BY id DESC LIMIT 1",
+                  (opp["id"], FORM_FOR.get(opp["kind"]), to_iso(now_utc())))
+
+
+def link_base() -> str:
+    base = messaging.setting("PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or ""
+    if not base:
+        try:
+            from flask import has_request_context, request
+            if has_request_context():
+                base = request.host_url
+        except Exception:  # noqa: BLE001
+            base = ""
+    return (base or "https://salon-shastra-teamos.onrender.com").rstrip("/")
+
+
+def send_form(db, sender: dict, opp: dict, reminder: bool = False) -> dict:
+    """Create the personal detailed-form link and send it (a reminder sends a fresh link; answers carry over)."""
+    from . import forms as F
+    if opp["kind"] not in FORM_FOR or opp["status"] == "closed" or opp["do_not_contact"] or form_done(db, opp):
+        return {"status": "skipped"}
+    keys = FORM_REMINDER_KEYS if reminder else FORM_KEYS
+    probe = {**variables_for(db, sender, opp), "link": "x", "expires": "x"}
+    t = pick(db, keys, probe)
+    if not t:
+        return {"status": "skipped", "why": "no approved form template yet"}
+    if _recent(db, opp["contact_id"], FORM_KEYS + FORM_REMINDER_KEYS, 44):
+        return {"status": "skipped", "why": "form link already sent in the last 2 days", "label": t["name"]}
+    blocks, _w = I.check_send(db, sender, opp["contact_id"], t["category"])
+    blocks += F.send_blockers(db, F.load_opportunity(db, opp["id"]), "whatsapp_mock")
+    if blocks:
+        return {"status": "blocked", "why": "; ".join(dict.fromkeys(blocks)), "label": t["name"]}
+    try:
+        res = F.create_invitation(db, sender, opp["id"], FORM_FOR[opp["kind"]], "whatsapp_mock",
+                                  link_base=link_base(), message="reminder" if reminder else "link")
+    except ValidationError as e:
+        return {"status": "blocked", "why": " ".join(str(x) for x in e.errors.values()), "label": t["name"]}
+    except Exception as e:  # noqa: BLE001
+        log.exception("auto form link failed")
+        return {"status": "blocked", "why": type(e).__name__, "label": t["name"]}
+    comm = res.get("communication") or {}
+    st = "failed" if comm.get("status") == "failed" else "sent"
+    return {"status": st, "label": "Personal form link" + (" (reminder)" if reminder else ""),
+            "why": comm.get("detail") or "", "from": I.number_label(db, I.sender_number(db, sender))}
+
+
+# -- triggers -----------------------------------------------------------------------------------
+def after_call(db, actor: dict, opp_id: int, outcome: str) -> list[dict]:
+    """The messages that follow a logged call. Each result: {status: sent|blocked|skipped|off, label, why}."""
     from . import quick_messages as Q
     if not enabled(db, AFTER_CALL):
-        return {"status": "off"}
+        return [{"status": "off"}]
     opp = _opp(db, opp_id)
     if not opp or opp["status"] == "closed" or opp["do_not_contact"] or outcome in Q.NO_MESSAGE:
-        return {"status": "skipped", "why": "no message after this outcome"}
+        return [{"status": "skipped", "why": "no message after this outcome"}]
+    who = responsible(db, opp, actor)
     if outcome in Q.NO_ANSWER:
-        return _send(db, actor, opp, MISSED)
+        return [_send(db, who, opp, ["callback_request"])]
     if outcome == "callback_requested":
-        due = Q._callback_due(db, opp_id)
+        due = db.one("SELECT due_at, assignee_id FROM tasks WHERE entity_type = 'opportunity' AND entity_id = ? AND "
+                     "status = 'open' AND due_at IS NOT NULL AND due_at >= ? ORDER BY id DESC LIMIT 1",
+                     (opp_id, to_iso(now_utc())))
         if not due:
-            return {"status": "skipped", "why": "no call-back time was set"}
-        return _send(db, actor, opp, ["callback_confirm"], {"when": fmt_ist(due, "%a %d %b, %I:%M %p")})
+            return [{"status": "skipped", "why": "no call-back time was set"}]
+        caller_back = db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (due["assignee_id"],)) or who
+        return [_send(db, caller_back, opp, ["callback_confirm"], {"when": fmt_ist(due["due_at"], "%a %d %b, %I:%M %p")})]
     if outcome == "connected":
-        thanks = THANKS.get(opp["kind"], [])
-        if not _recent(db, opp["contact_id"], thanks, DEFAULT_REPEAT_H * 12):  # first real conversation
-            return _send(db, actor, opp, thanks)
+        out = []
+        thanks = ["call_thanks_" + opp["kind"]]
         stage_keys = _stage_messages().get(opp["kind"], {}).get(opp["stage"])
-        if stage_keys and not _recent(db, opp["contact_id"], stage_keys, DEFAULT_REPEAT_H):
-            return _send(db, actor, opp, stage_keys, _stage_vars(db, opp))
-        return _send(db, actor, opp, ["next_steps"])
-    return {"status": "skipped", "why": "no message after this outcome"}
+        if not _recent(db, opp["contact_id"], with_direct(thanks), DEFAULT_REPEAT_H * 12):  # first real conversation
+            out.append(_send(db, who, opp, thanks))
+        elif stage_keys and not _recent(db, opp["contact_id"], with_direct(stage_keys), DEFAULT_REPEAT_H):
+            out.append(_send(db, who, opp, stage_keys, _stage_vars(db, opp)))
+        else:
+            out.append(_send(db, who, opp, ["next_steps"]))
+        if opp["stage"] in FORM_STAGES and not form_done(db, opp) and not open_form(db, opp):
+            out.append(send_form(db, who, _opp(db, opp_id)))        # their detailed form, right after the call
+        return out
+    return [{"status": "skipped", "why": "no message after this outcome"}]
 
 
 def _stage_vars(db, opp) -> dict:
@@ -171,58 +273,74 @@ def stage_changed(db, actor: dict, opp_id: int, to: str) -> dict:
     keys = _stage_messages().get((opp or {}).get("kind"), {}).get(to)
     if not opp or not keys or opp["status"] == "closed" or opp["do_not_contact"]:
         return {"status": "skipped"}
-    return _send(db, actor, opp, keys, _stage_vars(db, opp))
-
-
-def _owner(db, opp) -> dict | None:
-    return db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (opp["primary_owner_id"],)) \
-        if opp.get("primary_owner_id") else None
+    return _send(db, responsible(db, opp, actor), opp, keys, _stage_vars(db, opp))
 
 
 def nudges(db, config=None) -> str:
-    """Every 15 minutes in the daytime: welcome new leads, remind visits, chase unfinished forms."""
+    """Every 15 minutes in the daytime: welcome new leads, send / chase forms, remind visits."""
     if A.quiet_now(db, config):
         return "quiet hours — nothing sent"
-    sent = {"welcome": 0, "visit": 0, "form": 0}
+    sent = {"welcome": 0, "visit": 0, "form": 0, "form_reminder": 0}
     now = now_utc()
+
+    def ok(opp):
+        return opp and opp["status"] != "closed" and not opp["do_not_contact"]
+
     # 1. speed to lead: a new lead hears from their owner within minutes
     for o in db.all("SELECT o.id FROM opportunities o WHERE o.stage = 'new' AND o.status = 'active' AND "
                     "o.created_at >= ? ORDER BY o.id LIMIT 50", (to_iso(now - timedelta(hours=NEW_LEAD_WINDOW_H)),)):
         opp = _opp(db, o["id"])
-        owner = _owner(db, opp)
-        if owner and not opp["do_not_contact"] and not _any_outbound(db, opp["contact_id"]):
-            if _send(db, owner, opp, ["welcome_direct", "enquiry_ack"])["status"] == "sent":
+        who = responsible(db, opp)
+        if who and ok(opp) and not _any_outbound(db, opp["contact_id"]):
+            if _send(db, who, opp, ["enquiry_ack"])["status"] == "sent":
                 sent["welcome"] += 1
-    # 2. visits / meetings tomorrow-ish (2 to 26 hours away): a reminder with the time
+    # 2. spoken to, but never sent the detailed form (only people contacted in the last 30 days)
+    for o in db.all("SELECT o.id FROM opportunities o WHERE o.status = 'active' AND o.stage IN ('connected', "
+                    "'basic_qualified', 'requirements_captured') AND o.last_contact_at >= ? AND o.last_contact_at <= ? "
+                    "AND NOT EXISTS (SELECT 1 FROM form_invitations f WHERE f.opportunity_id = o.id AND f.template_key "
+                    "IN ('seller_deep','buyer_deep')) ORDER BY o.last_contact_at DESC LIMIT 30",
+                    (to_iso(now - timedelta(days=30)), to_iso(now - timedelta(hours=2)))):
+        opp = _opp(db, o["id"])
+        who = responsible(db, opp)
+        if who and ok(opp) and send_form(db, who, opp)["status"] == "sent":
+            sent["form"] += 1
+    # 3. form link sent 2+ days ago and still not finished: a reminder with a fresh link (answers carry over), max 3
+    for f in db.all("SELECT DISTINCT opportunity_id FROM form_invitations WHERE template_key IN ('seller_deep', "
+                    "'buyer_deep') AND status IN ('sent','opened','started') AND created_at <= ? AND created_at >= ? "
+                    "LIMIT 60", (to_iso(now - timedelta(days=2)), to_iso(now - timedelta(days=21)))):
+        opp = _opp(db, f["opportunity_id"])
+        who = responsible(db, opp) if opp else None
+        if not (who and ok(opp)) or form_done(db, opp):
+            continue
+        if db.scalar("SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE "
+                     "c.phone = ? AND m.template_key IN ('form_reminder_direct','incomplete_form') AND m.created_at >= ? "
+                     "AND m.status NOT IN ('failed','suppressed')",
+                     (opp["phone_normalized"], to_iso(now - timedelta(days=21)))) >= MAX_FORM_REMINDERS:
+            continue
+        if send_form(db, who, opp, reminder=True)["status"] == "sent":
+            sent["form_reminder"] += 1
+    # 4. visits / meetings 2 to 26 hours away: a reminder with the time and who to call
     soon, later = to_iso(now + timedelta(hours=2)), to_iso(now + timedelta(hours=26))
-    for t in db.all("SELECT t.entity_id, t.due_at FROM tasks t WHERE t.task_type = 'visit' AND t.status = 'open' AND "
-                    "t.entity_type = 'opportunity' AND t.due_at BETWEEN ? AND ? LIMIT 100", (soon, later)):
+    for t in db.all("SELECT t.entity_id, t.due_at, t.assignee_id FROM tasks t WHERE t.task_type = 'visit' AND "
+                    "t.status = 'open' AND t.entity_type = 'opportunity' AND t.due_at BETWEEN ? AND ? LIMIT 100",
+                    (soon, later)):
         opp = _opp(db, t["entity_id"])
-        owner = _owner(db, opp) if opp else None
-        if owner and opp["status"] != "closed" and not opp["do_not_contact"]:
-            if _send(db, owner, opp, ["visit_confirm"], {"when": fmt_ist(t["due_at"], "%a %d %b, %I:%M %p")})[
-                    "status"] == "sent":
-                sent["visit"] += 1
+        who = (db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (t["assignee_id"],))
+               or responsible(db, opp)) if opp else None
+        if who and ok(opp) and _send(db, who, opp, ["visit_confirm"],
+                                     {"when": fmt_ist(t["due_at"], "%a %d %b, %I:%M %p")})["status"] == "sent":
+            sent["visit"] += 1
     for v in db.all("SELECT v.scheduled_at, d.buyer_opp_id, d.seller_opp_id FROM deal_visits v JOIN deals d ON "
                     "d.id = v.deal_id WHERE v.status = 'scheduled' AND v.scheduled_at BETWEEN ? AND ? LIMIT 100",
                     (soon, later)):
         for oid in (v["buyer_opp_id"], v["seller_opp_id"]):
             opp = _opp(db, oid) if oid else None
-            owner = _owner(db, opp) if opp else None
-            if owner and opp["status"] != "closed" and not opp["do_not_contact"]:
-                if _send(db, owner, opp, ["visit_confirm"], {"when": fmt_ist(v["scheduled_at"], "%a %d %b, %I:%M %p")})[
-                        "status"] == "sent":
-                    sent["visit"] += 1
-    # 3. a personal form sent 2+ days ago and still not finished
-    for f in db.all("SELECT DISTINCT opportunity_id FROM form_invitations WHERE status IN ('sent','opened','started') "
-                    "AND created_at <= ? AND created_at >= ? AND expires_at > ? LIMIT 100",
-                    (to_iso(now - timedelta(days=2)), to_iso(now - timedelta(days=10)), to_iso(now))):
-        opp = _opp(db, f["opportunity_id"])
-        owner = _owner(db, opp) if opp else None
-        if owner and opp["status"] != "closed" and not opp["do_not_contact"]:
-            if _send(db, owner, opp, ["incomplete_form"])["status"] == "sent":
-                sent["form"] += 1
-    return f"welcomed {sent['welcome']}, visit reminders {sent['visit']}, form nudges {sent['form']}"
+            who = responsible(db, opp) if opp else None
+            if who and ok(opp) and _send(db, who, opp, ["visit_confirm"],
+                                         {"when": fmt_ist(v["scheduled_at"], "%a %d %b, %I:%M %p")})["status"] == "sent":
+                sent["visit"] += 1
+    return (f"welcomed {sent['welcome']}, form links {sent['form']}, form reminders {sent['form_reminder']}, "
+            f"visit reminders {sent['visit']}")
 
 
 def _any_outbound(db, contact_id) -> bool:
@@ -231,12 +349,15 @@ def _any_outbound(db, contact_id) -> bool:
                           (contact_id,)))
 
 
-def tell(r: dict) -> None:
+def tell(results) -> None:
     """Show the caller what was sent automatically (only inside a web request)."""
     from flask import flash, has_request_context
-    msg = flash_text(r)
-    if msg and has_request_context():
-        flash(*msg)
+    if not has_request_context():
+        return
+    for r in (results if isinstance(results, list) else [results]):
+        msg = flash_text(r)
+        if msg:
+            flash(*msg)
 
 
 def flash_text(r: dict) -> tuple[str, str] | None:

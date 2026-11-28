@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% set crumbs = [(url_for('wa_flows.index'), 'WhatsApp flows')] %}
+{% block title %}Media library · WhatsApp flows{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Media library</h1><div class="sub">Images, videos, audio and brochures that attract prospects. Upload here, then pick one in any step of the WhatsApp flows.</div></div></div>
+{% include "whatsapp/_nav.html" %}
+
+<form method="post" enctype="multipart/form-data" class="card">{{ csrf() }}<h2>Upload</h2>
+  <div class="form-grid">
+    <div class="field"><label>File</label><input type="file" name="file" required accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/amr,application/pdf"></div>
+    <div class="field"><label>Name</label><input name="title" maxlength="120" placeholder="e.g. Kondapur salon makeover video"></div>
+  </div>
+  <button class="btn primary">⬆️ Upload</button>
+  <p class="small muted">WhatsApp limits: images JPG/PNG up to {{ LIMITS.image }} MB · videos MP4 up to {{ LIMITS.video }} MB · audio MP3/M4A/AAC/OGG/AMR up to {{ LIMITS.audio }} MB · brochures PDF up to {{ LIMITS.document }} MB. Tip: square or 4:5 images and videos under 1 minute get the most attention.</p>
+</form>
+
+<div class="media-grid">
+{% for m in media %}
+  {% set src = url_for('wa_media.public_media', name=m.token) %}
+  <div class="card media-card">
+    {% if m.kind == 'image' %}<img src="{{ src }}" alt="{{ m.title }}">
+    {% elif m.kind == 'video' %}<video src="{{ src }}" controls preload="metadata"></video>
+    {% elif m.kind == 'audio' %}<audio src="{{ src }}" controls preload="none"></audio>
+    {% else %}<a href="{{ src }}" target="_blank" class="wa-doc">📄 Open PDF</a>{% endif %}
+    <strong>{{ m.title }}</strong>
+    <span class="small muted">{{ m.kind }} · {{ (m.size_bytes / 1048576)|round(1) }} MB · {{ m.created_at|ist('%d %b') }}</span>
+    <span class="small">{% if m.used_in %}Used in: {{ m.used_in|join(', ') }}{% else %}<span class="muted">Not used yet</span>{% endif %}</span>
+    {% if not m.used_in %}<form method="post" data-confirm="Remove “{{ m.title }}”?">{{ csrf() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="media_id" value="{{ m.id }}"><button class="btn sm">Remove</button></form>{% endif %}
+  </div>
+{% else %}<div class="card empty">Nothing uploaded yet.</div>{% endfor %}
+</div>
+{% endblock %}

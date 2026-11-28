@@ -544,7 +544,10 @@ def process_event(db, ev: dict) -> None:
             from datetime import datetime, timezone
             ts = body.get("timestamp")
             at = to_iso(datetime.fromtimestamp(int(ts), tz=timezone.utc)) if ts else None
-            text = (body.get("text") or {}).get("body", "[non-text message]")
+            inter = body.get("interactive") or {}
+            reply = inter.get("button_reply") or inter.get("list_reply") or {}
+            text = ((body.get("text") or {}).get("body") or reply.get("title") or (body.get("button") or {}).get("text")
+                    or f"[{body.get('type') or 'non-text'} message]")
             msg = record_inbound(db, body.get("from", ""), text, body.get("id"), at, provider=ev["provider"],
                                  business_number_id=body.get("_to_number_id"))
             if msg:   # a chat from a Meta ad (or any new chat, if switched on) becomes a lead — once
@@ -554,6 +557,14 @@ def process_event(db, ev: dict) -> None:
                 with db:
                     wa_leads.on_inbound(db, phone or ("+" + raw.lstrip("+")), text, body.get("referral"),
                                         body.get("_profile_name"), at, msg["conversation_id"])
+                try:                    # the automatic reply for this category (menus, buttons, media)
+                    from . import wa_flows
+                    with db:
+                        wa_flows.on_inbound(db, msg["conversation_id"], text, reply.get("id"),
+                                            body.get("_profile_name"))
+                except Exception:  # noqa: BLE001 — an auto-reply problem never loses the customer's message
+                    import logging
+                    logging.getLogger("teamos.wa_flows").exception("flow reply failed")
             outcome = "processed"
         else:
             err = (body.get("errors") or [{}])[0].get("title") if body.get("errors") else None

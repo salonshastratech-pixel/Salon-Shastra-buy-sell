@@ -1,0 +1,16 @@
+{# WhatsApp-style preview of one step. Needs: s (step), sample (name/advisor/phone) #}
+<div class="wa-phone">
+  <div class="wa-bubble">
+    {% if s.media_token %}
+      {% set src = url_for('wa_media.public_media', name=s.media_token) %}
+      {% if s.media_kind == 'image' %}<img src="{{ src }}" alt="" class="wa-media">
+      {% elif s.media_kind == 'video' %}<video src="{{ src }}" class="wa-media" controls preload="metadata"></video>
+      {% elif s.media_kind == 'audio' %}<audio src="{{ src }}" controls preload="none" class="wa-audio"></audio>
+      {% else %}<a href="{{ src }}" target="_blank" class="wa-doc">📄 {{ s.media_title or 'Document' }}</a>{% endif %}
+    {% endif %}
+    <div class="wa-text">{{ s.body|replace('{name}', sample.name)|replace('{advisor}', sample.advisor)|replace('{phone}', sample.phone)|wa_format }}</div>
+  </div>
+  {% if s.style == 'buttons' %}{% for o in s.opts %}<div class="wa-btn">{{ o.label }}</div>{% endfor %}
+  {% elif s.style == 'list' and s.opts %}<div class="wa-btn">☰ {{ s.list_button or 'Choose' }}</div>
+    <div class="wa-list">{% for o in s.opts %}<div>{{ o.label }}</div>{% endfor %}</div>{% endif %}
+</div>

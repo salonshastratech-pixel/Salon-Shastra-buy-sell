@@ -1290,3 +1290,36 @@ html[data-theme="dark"] form[action$="/send-models"] .cbtn { color: #ffb48a; bor
 .progress > span { display: block; height: 100%; background: var(--primary); border-radius: 99px; transition: width .4s; }
 .limit-form { flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
 .limit-form label { flex-basis: 100%; }
+
+/* WhatsApp flows: phone-style preview, option rows, media library */
+.flow-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.flow-step.off { opacity: .6; }
+.flow-opts { margin: 8px 0 0; padding-left: 18px; }
+.wa-phone { background: #0b141a; border-radius: 14px; padding: 12px; max-width: 360px; }
+html:not([data-theme="dark"]) .wa-phone { background: #efe7dd; }
+.wa-bubble { background: #fff; color: #111b21; border-radius: 10px 10px 10px 2px; padding: 6px; box-shadow: 0 1px 1px rgba(0,0,0,.15); }
+html[data-theme="dark"] .wa-bubble { background: #202c33; color: #e9edef; }
+.wa-text { white-space: pre-wrap; font-size: 14px; line-height: 1.4; padding: 2px 4px; overflow-wrap: anywhere; }
+.wa-media { display: block; width: 100%; max-height: 260px; object-fit: cover; border-radius: 8px; margin-bottom: 6px; }
+.wa-audio { width: 100%; margin-bottom: 6px; }
+.wa-doc { display: block; padding: 10px; border-radius: 8px; background: rgba(0,0,0,.06); margin-bottom: 6px; }
+.wa-btn { margin-top: 4px; text-align: center; padding: 8px; border-radius: 10px; background: #fff; color: #00a884; font-weight: 600; font-size: 14px; }
+html[data-theme="dark"] .wa-btn { background: #202c33; color: #53bdeb; }
+.wa-list { margin-top: 4px; border-radius: 10px; background: rgba(255,255,255,.85); color: #111b21; font-size: 13px; }
+.wa-list > div { padding: 6px 10px; border-top: 1px solid rgba(0,0,0,.06); }
+.opt-rows { display: grid; gap: 8px; margin-bottom: 12px; }
+.opt-row { display: grid; grid-template-columns: 1.2fr 1.3fr 1fr; gap: 8px; }
+@media (max-width: 640px) { .opt-row { grid-template-columns: 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--line); } }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.media-card { display: flex; flex-direction: column; gap: 6px; }
+.media-card img, .media-card video { width: 100%; max-height: 200px; object-fit: cover; border-radius: 8px; }
+.media-card audio { width: 100%; }
+.section-h { margin: 18px 0 8px; }
+
+/* Tools & admin → WhatsApp */
+.wa-tabs { flex-wrap: wrap; }
+.wa-hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 4px 0 16px; }
+.wa-hub { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: var(--text); transition: transform .15s; }
+.wa-hub:hover { transform: translateY(-2px); }
+.wa-actions { flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.big-badge { font-size: 13px; padding: 6px 12px; align-self: flex-start; }

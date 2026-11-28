@@ -1,0 +1,73 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}{% from "admin/_settings_form.html" import settings_form with context %}
+{% block title %}WhatsApp{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>WhatsApp</h1><div class="sub">Everything about WhatsApp communication with prospects in one place — the company API number, Meta standing, templates, reply flows, media, automations, bulk messages and team numbers.</div></div>
+  <span class="badge {{ 'ok' if wa.live else 'warn' }} big-badge">{{ 'LIVE' if wa.live else 'TEST-ONLY' }}</span></div>
+{% include "whatsapp/_nav.html" %}
+
+<div class="split">
+  <div class="card" id="live">
+    <div class="card-h"><h2>Status</h2></div>
+    <p class="small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</p>
+    {% if shown_token %}<p class="flash ok small">Webhook verify token (copy it into Meta now; it won't be shown again): <span class="mono">{{ shown_token }}</span></p>{% endif %}
+    {% if wa.live %}
+      <p class="small">Real customers receive messages: after-call and stage messages, reminders, reply flows and bulk.</p>
+      <form method="post" data-confirm="Switch WhatsApp back to test-only? Customers stop receiving messages.">{{ csrf() }}<input type="hidden" name="action" value="test_only"><button class="btn danger">Switch back to test-only</button></form>
+    {% else %}
+      {% if wa.missing %}<p class="small muted">Still needed: {{ wa.missing|join(', ') }}.</p>{% endif %}
+      <form method="post">{{ csrf() }}<input type="hidden" name="action" value="go_live">
+        <div class="field"><label for="golive">Type GO LIVE to confirm real customers will receive messages</label><input id="golive" name="confirm" autocomplete="off"></div>
+        <button class="btn primary" {{ 'disabled' if wa.missing }}>Switch WhatsApp to live</button></form>
+    {% endif %}
+    <div class="inline wa-actions">
+      <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="wa_connect"><button class="btn sm primary" title="Makes sure Meta sends this account's customer messages to TeamOS, and refreshes the standing">🔗 Connect &amp; check with Meta</button></form>
+      <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="test_whatsapp">
+        <input name="to" placeholder="Your mobile" inputmode="tel" aria-label="Test number"><button class="btn sm">Send me a test</button></form>
+    </div>
+  </div>
+  <div>{% include "inbox/_standing.html" %}</div>
+</div>
+
+<div class="wa-hub-grid">
+  <a class="card wa-hub" href="{{ url_for('wa_flows.index') }}"><strong>💬 Reply flows</strong><span class="small muted">Menus per category — salon owners, investors, academy, jobs — with buttons, pick-lists, images, videos and audio.</span></a>
+  <a class="card wa-hub" href="{{ url_for('wa_flows.media') }}"><strong>🖼️ Media library</strong><span class="small muted">Upload the pictures, videos, audio and brochures your flows show.</span></a>
+  <a class="card wa-hub" href="{{ url_for('admin.templates') }}"><strong>📝 Message templates</strong><span class="small muted">Wording Meta approves for messages we start: after calls, stages, reminders, forms, bulk.</span></a>
+  <a class="card wa-hub" href="{{ url_for('inbox.batches') }}"><strong>📣 Bulk messages</strong><span class="small muted">One message to thousands, within Meta's daily limit, with delivery and reply report.</span></a>
+  <a class="card wa-hub" href="{{ url_for('inbox.index') }}"><strong>📥 Conversations</strong><span class="small muted">The shared inbox: every chat linked to its lead, with an owner.</span></a>
+  <a class="card wa-hub" href="{{ url_for('workflow.automations') }}#wa"><strong>⚙️ Automations</strong><span class="small muted">After every call, every stage, welcome / form / visit reminders, reply flows — pause any of them.</span></a>
+</div>
+
+<div class="card" id="connection">
+  <div class="card-h"><h2>Connection settings</h2><span class="small muted">The company WhatsApp API number</span></div>
+  {% for c in CONNECTORS if c.key == 'whatsapp' %}
+  <p class="small">{{ c.what }}</p>
+  {{ settings_form(c) }}
+  {% endfor %}
+  <details class="disclose"><summary><strong>How to connect (6 steps)</strong></summary>
+    <ol class="small">
+      <li>Use Salon Shastra's own verified Meta Business account (never a personal one).</li>
+      <li>In WhatsApp Manager add the company number (and any team member's number — see below).</li>
+      <li>Create a system-user token and fill in the settings above.</li>
+      <li>In the Meta app, set the webhook to <code class="copy">{{ webhook_url }}</code> with the verify token, and subscribe to <em>messages</em>.</li>
+      <li>Press <em>Submit all to Meta</em> in Message templates; approvals come in minutes to a day.</li>
+      <li>Send a test to your own phone, then switch on live.</li>
+    </ol></details>
+</div>
+
+<div class="card" id="numbers"><div class="card-h"><h2>Team WhatsApp numbers</h2><span class="small muted">Each person's direct number is written into automatic messages so prospects know who to call</span></div>
+  <p class="small">Fill in each person's <strong>WhatsApp number</strong> — it goes into every automatic message as "call or WhatsApp me on …". The <em>Meta phone number ID</em> is only needed if their own number is also added to the company's WhatsApp API account (most teams leave it empty: automatic messages then go from the company number).</p>
+  <div class="table-wrap"><table class="small">
+    <tr><th>Team member</th><th>WhatsApp number · Meta phone number ID (optional)</th></tr>
+    {% for u in team %}<tr><td>{{ u.full_name }}<div class="muted">{{ u.role|replace('_',' ') }}</div></td>
+      <td><form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="team_number"><input type="hidden" name="user_id" value="{{ u.id }}">
+        <input name="wa_number" value="{{ (u.wa_number or '')[-10:] }}" placeholder="98xxxxxxxx" inputmode="tel" aria-label="WhatsApp number for {{ u.full_name }}">
+        <input name="number_id" value="{{ u.wa_phone_number_id or '' }}" placeholder="optional" inputmode="numeric" aria-label="Meta phone number ID for {{ u.full_name }}">
+        <button class="btn sm">Save</button>{% if u.wa_phone_number_id %} <span class="badge ok">own API number</span>{% elif u.wa_number %} <span class="badge ok">number in messages</span>{% else %} <span class="badge warn">missing — company number used</span>{% endif %}</form></td></tr>{% endfor %}
+  </table></div>
+</div>
+
+<div class="card" id="events"><div class="card-h"><h2>Message log from Meta (webhook events)</h2>{% if failed %}<form method="post">{{ csrf() }}<input type="hidden" name="action" value="retry"><button class="btn sm">Retry {{ failed }} failed</button></form>{% endif %}</div>
+  <p class="small muted">Incoming messages, taps and delivery updates exactly as Meta sent them. Each is stored once; failures stay here with their error until processed.</p>
+  <div class="table-wrap"><table class="small">{% for e in events %}<tr><td class="mono">{{ e.event_id[:24] }}</td><td>{{ e.kind }}</td><td><span class="badge {{ 'ok' if e.status == 'processed' else 'bad' if e.status == 'failed' else 'grey' }}">{{ e.status }}</span>{% if e.error %}<div class="unknown">{{ e.error }}</div>{% endif %}</td><td>{{ e.received_at|rel }}</td></tr>{% else %}<tr><td class="empty">No events received.</td></tr>{% endfor %}</table></div>
+</div>
+{% endblock %}

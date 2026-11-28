@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}WhatsApp flows{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>WhatsApp flows</h1>
+  <div class="sub">What prospects get when they write to the company number or tap a button — per category, with your images, videos and audio. Replies go inside WhatsApp's 24-hour window, so no template approval and no charge.</div></div>
+  <div class="inline"><a class="btn" href="{{ url_for('wa_flows.media') }}">🖼️ Media library ({{ media_count }})</a></div></div>
+{% include "whatsapp/_nav.html" %}
+{% if not on %}<div class="flash warn small"><strong>Not answering yet.</strong> Flows start after GO LIVE (and while "WhatsApp reply flows" is on in Automations). You can build and preview everything now.</div>{% endif %}
+
+<div class="card small"><strong>How a conversation runs:</strong> a new number gets <em>Which category?</em> → their tap creates the lead in the right place (with an owner and a first call in 10 minutes) and opens that category's menu.
+Known people who write <em>hi / menu</em> get their menu; <em>yes / call me</em> books a call-back and alerts the owner; <em>not interested</em> gets a polite close and a task for the owner; outside 9 am – 9 pm the after-hours message answers. Anything else waits for the team in Conversations.
+{name}, {advisor} and {phone} are filled in for each person.</div>
+
+{% for flow, label in FLOWS.items() %}{% if by_flow[flow] %}
+<h2 class="section-h">{{ label }}</h2>
+<div class="flow-grid">
+  {% for s in by_flow[flow] %}
+  <div class="card flow-step {{ 'off' if not s.is_active }}" id="step-{{ s.id }}">
+    <div class="card-h"><strong>{{ s.title }}</strong>
+      <span class="inline">{% if not s.is_active %}<span class="badge grey">off</span>{% endif %}<a class="btn sm" href="{{ url_for('wa_flows.edit', step_id=s.id) }}">✏️ Edit</a></span></div>
+    {% include "wa_flows/_bubble.html" %}
+    {% if s.opts %}<ul class="small muted flow-opts">{% for o in s.opts %}<li><strong>{{ o.label }}</strong> → {{ ACTIONS[o.action] }}{% if o.action == 'step' and steps_by_key.get(o.target) %}: “{{ steps_by_key[o.target].title }}”{% elif o.target %}: {{ o.target }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}{% endfor %}
+{% endblock %}

@@ -38,6 +38,9 @@ AUTOMATIONS = [
     {"key": "wa_nudges", "name": "WhatsApp welcome, reminders and nudges", "when": "Every 15 minutes (daytime)",
      "what": "Welcomes new leads within minutes, reminds people the day before a visit or meeting, and nudges "
              "unfinished forms after 2 days."},
+    {"key": "wa_flows", "name": "WhatsApp reply flows", "when": "When a prospect writes or taps a button",
+     "what": "Answers by category with your menus, buttons, images, videos and audio (Tools & admin → WhatsApp flows): "
+             "new numbers choose a category, taps send forms, the investor deck or book a call-back."},
     {"key": "wa_standing", "name": "Check Meta account standing", "when": "Every 6 hours",
      "what": "Reads the WhatsApp number's quality rating, daily messaging limit and verification from Meta."},
     {"key": "webhook_retry", "name": "Retry failed WhatsApp updates", "when": "Every 15 minutes",

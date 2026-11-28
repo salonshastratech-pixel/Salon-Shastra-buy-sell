@@ -36,7 +36,7 @@ def test_full_business_journey_through_the_screens(app, db, login):
     assert "after_call=connected" in r.headers["Location"]
     ok(shaheen.get(f"/sellers/{s}?after_call=connected"), "Call logged — send a WhatsApp follow-up")
     shaheen.post(f"/inbox/quick/{s}", {"sid": "call_thanks_seller", "outcome": "connected"})
-    assert db.scalar("SELECT template_key FROM messages WHERE direction = 'out' ORDER BY id DESC") == "call_thanks_seller"
+    assert db.scalar("SELECT template_key FROM messages WHERE direction = 'out' ORDER BY id DESC") == "thanks_direct_seller"
     assert db.scalar("SELECT stage FROM opportunities WHERE id = ?", (s,)) == "connected"
 
     # 2. Detailed form → the owner answers on their phone → reviewed into the record ------------------------

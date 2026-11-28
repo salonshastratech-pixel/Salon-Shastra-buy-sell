@@ -16,9 +16,9 @@ def test_privacy_and_deletion_pages_are_public_and_linked(app):
 
 def test_verify_token_can_be_generated_right_under_its_box(db, login):
     c = login("admin@t.test")
-    page = c.get("/admin/integrations").data.decode()
+    page = c.get("/admin/whatsapp").data.decode()
     assert 'form="gen-verify"' in page and 'id="gen-verify"' in page and "/webhooks/whatsapp</code>" in page
-    r = c.post("/admin/integrations", {"action": "verify_token"}, follow_redirects=True)
+    r = c.post("/admin/whatsapp", {"action": "verify_token"}, follow_redirects=True)
     html = r.data.decode()
     assert "Webhook verify token (copy it into Meta now" in html
 
@@ -89,4 +89,4 @@ def test_submit_all_templates_to_meta(db, login, monkeypatch):
     assert next(b for b in sent if b["name"] == "inactive_followup")["category"] == "MARKETING"
     alert = db.scalar("SELECT title FROM notifications WHERE kind = 'system' ORDER BY id DESC")
     assert "Sending the templates to Meta now" in page
-    assert "Templates sent to Meta for approval: 21" in alert and "market_update (Too many variables" in alert
+    assert "Templates sent to Meta for approval: 30" in alert and "market_update (Too many variables" in alert

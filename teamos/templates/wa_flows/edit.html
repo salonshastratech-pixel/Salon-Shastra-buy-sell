@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% set crumbs = [(url_for('wa_flows.index'), 'WhatsApp flows')] %}
+{% block title %}{{ s.title }} · WhatsApp flow{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>{{ s.title }}</h1><div class="sub">Step “{{ s.key }}”. Changes apply to the next prospect who reaches this step.</div></div></div>
+{% include "whatsapp/_nav.html" %}
+<div class="split"><div>
+<form method="post" class="card">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label>Name (for the team)</label><input name="title" value="{{ s.title }}" maxlength="80"></div>
+    <div class="field"><label>On / off</label><select name="is_active"><option value="1" {{ 'selected' if s.is_active }}>On</option><option value="0" {{ 'selected' if not s.is_active }}>Off</option></select></div>
+    <div class="field full"><label>Message <span class="small muted">— {name}, {advisor}, {phone} are filled in · *bold* · max 1,024 characters</span></label>
+      <textarea name="body" rows="8" maxlength="1024" required data-voice>{{ s.body }}</textarea></div>
+    <div class="field full"><label>Picture / video / audio / document <span class="small muted">— <a href="{{ url_for('wa_flows.media') }}">upload in the media library</a></span></label>
+      <select name="media_id"><option value="">None</option>{% for m in media %}<option value="{{ m.id }}" {{ 'selected' if s.media_id == m.id }}>{{ {'image': '🖼️', 'video': '🎬', 'audio': '🎧', 'document': '📄'}[m.kind] }} {{ m.title }} ({{ (m.size_bytes / 1048576)|round(1) }} MB)</option>{% endfor %}</select></div>
+    <div class="field"><label>Choices shown as</label><select name="style">
+      <option value="buttons" {{ 'selected' if s.style == 'buttons' }}>Tap buttons (up to 3)</option>
+      <option value="list" {{ 'selected' if s.style == 'list' }}>Pick-list (up to 10)</option>
+      <option value="none" {{ 'selected' if s.style == 'none' }}>No choices — just the message</option></select></div>
+    <div class="field"><label>Pick-list button text</label><input name="list_button" maxlength="20" value="{{ s.list_button or 'Choose' }}"></div>
+  </div>
+  <h3>Choices</h3>
+  <p class="small muted">Button text: up to 20 characters (pick-list: 24). For “Open another step” the target is a step name; for “Choose category”: seller, buyer, academy or job; for a web link: an https:// address.</p>
+  <datalist id="targets">{% for x in steps %}<option value="{{ x.key }}">{{ x.title }}</option>{% endfor %}{% for k, l in CATEGORIES.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</datalist>
+  <div class="opt-rows">
+  {% for i in range(10) %}{% set o = s.opts[i] if i < s.opts|length else {} %}
+    <div class="opt-row {{ 'extra' if i >= 3 and i >= s.opts|length }}">
+      <input name="opt_label_{{ i }}" value="{{ o.label or '' }}" maxlength="24" placeholder="Choice {{ i + 1 }}" aria-label="Choice {{ i + 1 }} text">
+      <select name="opt_action_{{ i }}" aria-label="Choice {{ i + 1 }} does">{% for k, l in ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if o.action == k }}>{{ l }}</option>{% endfor %}</select>
+      <input name="opt_target_{{ i }}" value="{{ o.target or '' }}" list="targets" placeholder="target (if needed)" aria-label="Choice {{ i + 1 }} target">
+    </div>
+  {% endfor %}
+  </div>
+  <button class="btn primary">Save step</button> <a class="btn" href="{{ url_for('wa_flows.index') }}">Back</a>
+</form>
+</div><div>
+  <div class="card"><h2>Preview</h2><p class="small muted">As a prospect named Ravi sees it (with your name and number).</p>
+    {% include "wa_flows/_bubble.html" %}</div>
+</div></div>
+{% endblock %}

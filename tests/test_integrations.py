@@ -16,7 +16,7 @@ def test_admin_configures_whatsapp_in_the_app_secrets_encrypted_and_never_shown(
     assert b"Saved:" in r.data
     row = db.one("SELECT * FROM integration_settings WHERE key = 'WHATSAPP_ACCESS_TOKEN'")
     assert row["is_secret"] == 1 and "EAAtest" not in row["value"]          # encrypted at rest
-    page = admin.get("/admin/integrations").data.decode()
+    page = admin.get("/admin/whatsapp").data.decode()
     assert "EAAtest-secret-token-value" not in page and "app-secret-xyz" not in page   # never shown back
     assert 'value="111222333444"' in page                                   # plain settings are shown
     audit = " ".join(r["detail"] or "" for r in db.all("SELECT detail FROM audit_events"))

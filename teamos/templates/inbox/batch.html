@@ -6,6 +6,7 @@
 <div class="ph"><div>
   <h1>{{ b.name }}</h1><div class="inline sub"><span class="badge {{ 'ok' if b.status == 'sent' else 'info' if b.status == 'approved' else 'grey' }}">{{ 'sending' if sending else b.status }}</span>
   {{ AUDIENCES.get(aud.key, ['Group'])[0] }} · template "{{ t.name }}" ({{ t.category }}) · {{ '{:,}'.format(s.total) }} people</div></div></div>
+{% include "whatsapp/_nav.html" %}
 <div class="flash {{ 'ok' if wa.live else 'warn' }} small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
 {% if s.why %}<div class="flash warn small">{{ s.why }}</div>{% endif %}
 

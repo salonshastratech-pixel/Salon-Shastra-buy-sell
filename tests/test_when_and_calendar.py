@@ -54,7 +54,7 @@ def test_appointments_go_on_the_calendar_with_a_google_link(db, login):
     assert t and t["task_type"] == "visit" and t["entity_id"] == oid
     for page in (c.get("/").data.decode(), c.get(f"/sellers/{oid}").data.decode(), c.get(f"/tasks/{t['id']}").data.decode()):
         assert "calendar.google.com/calendar/render" in page and "📅 Calendar" in page
-    cal = c.get("/calendar").data.decode()
+    cal = c.get("/calendar?week=" + when[:10]).data.decode()       # the visit's week, whatever day it is today
     assert "Meet the owner at the salon" in cal and "Add to Google Calendar" in cal
     c.post("/tasks/new", {"title": "Plain task", "assignee_id": str(me), "due_at": when, "next": "/"})
     tid = db.scalar("SELECT id FROM tasks WHERE title = 'Plain task'")

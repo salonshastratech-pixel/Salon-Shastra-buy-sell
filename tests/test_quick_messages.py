@@ -27,11 +27,11 @@ def test_after_a_no_answer_call_the_callback_message_is_one_click_away(app, db, 
     assert r.status_code == 302 and "after_call=no_answer" in r.headers["Location"] and r.headers["Location"].endswith("#quick")
     page = c.get(f"/sellers/{opp}?after_call=no_answer").data.decode()
     assert "Call logged — send a WhatsApp follow-up" in page
-    assert "Hello Test, this is Shaheen from Salon Shastra. We tried to reach you" in page  # filled, ready to send
+    assert "Hello Test, this is Shaheen from Salon Shastra. I just tried calling you" in page  # filled, ready to send
     assert "Send on WhatsApp" in page and "test-only" in page
     c.post(f"/inbox/quick/{opp}", {"sid": "callback_request", "outcome": "no_answer"})
     m = out_msgs(db)
-    assert len(m) == 1 and m[0]["template_key"] == "callback_request" and m[0]["opportunity_id"] == opp
+    assert len(m) == 1 and m[0]["template_key"] == "missed_call_direct" and m[0]["opportunity_id"] == opp
     assert m[0]["body"].startswith("Hello Test, this is Shaheen")
 
 
@@ -46,7 +46,7 @@ def test_connected_seller_gets_thank_you_and_personal_form_link(app, db, login):
     inv = db.one("SELECT * FROM form_invitations WHERE opportunity_id = ?", (opp,))
     assert inv and inv["template_key"] == "seller_deep" and inv["status"] == "sent"
     m = out_msgs(db)[-1]
-    assert m["template_key"] == "deep_form_link" and "[personal link]" in m["body"] and "/f/i/" not in m["body"]
+    assert m["template_key"] == "form_link_direct" and "[personal link]" in m["body"] and "/f/i/" not in m["body"]
     with app.test_request_context():  # a live link exists now: the reminder replaces "send form"
         ids = [s["id"] for s in Q.suggest(db, user(db, "seller@t.test"), opp)]
     assert "form" not in ids
@@ -107,7 +107,7 @@ def test_admin_connects_team_numbers_and_messages_use_them(app, db, login):
     login("seller@t.test").post("/admin/integrations", {"action": "team_number", "user_id": sid, "wa_number": "",
                                                         "number_id": ""})
     assert db.scalar("SELECT wa_phone_number_id FROM users WHERE id = ?", (sid,)) == "109876543210"
-    assert "Team WhatsApp numbers" in admin.get("/admin/integrations").data.decode()
+    assert "Team WhatsApp numbers" in admin.get("/admin/whatsapp").data.decode()
     # Shaheen's follow-up goes from Shaheen's number
     opp = new_seller(login, db)
     c = login("seller@t.test")

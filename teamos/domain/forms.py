@@ -71,7 +71,7 @@ def send_blockers(db, opp: dict, channel: str) -> list[str]:
 
 def create_invitation(db, actor: dict, opp_id: int, template_key: str, channel: str,
                       field_keys: list[str] | None = None, doc_types: list[str] | None = None,
-                      purpose: str | None = None, link_base: str = "") -> dict:
+                      purpose: str | None = None, link_base: str = "", message: str = "link") -> dict:
     if not user_can(db, actor, "crm.log_activity"):
         raise PermissionDenied("crm.log_activity")
     opp = load_opportunity(db, opp_id)
@@ -125,7 +125,7 @@ def create_invitation(db, actor: dict, opp_id: int, template_key: str, channel: 
         label = "detailed form" if template_key != "targeted" else f"request for {len(field_keys)} detail(s)" + \
             (f" and {len(doc_types)} document(s)" if doc_types else "")
         if channel == "whatsapp_mock":
-            comm = _send_mock_whatsapp(db, actor, opp, inv_id, template_key, link, expires)
+            comm = _send_mock_whatsapp(db, actor, opp, inv_id, template_key, link, expires, message)
             how = ("via WhatsApp — MOCK provider, nothing was actually sent" if comm["status"] == "provider_accepted"
                    else f"via WhatsApp — FAILED ({comm['detail']})")
         else:
@@ -139,12 +139,20 @@ def create_invitation(db, actor: dict, opp_id: int, template_key: str, channel: 
     return {"invitation_id": inv_id, "token": token, "link": link, "communication": comm}
 
 
-def _send_mock_whatsapp(db, actor, opp, inv_id, template_key, link, expires) -> dict:
-    """Send the form link through the team inbox (Milestone 7): same consent, cap and status rules as every message."""
+def _send_mock_whatsapp(db, actor, opp, inv_id, template_key, link, expires, message="link") -> dict:
+    """Send the form link through the team inbox (Milestone 7): same consent, cap and status rules as every message.
+    The version carrying the sender's direct number is used once Meta has approved it."""
     from . import inbox as I
-    mtpl = "deep_form_link" if template_key != "targeted" else "targeted_request"
+    from . import wa_auto as W
     variables = {"name": opp["contact_name"].split()[0], "sender": actor["full_name"].split()[0],
-                 "expires": fmt_ist(expires, "%d %b %Y"), "link": link}
+                 "expires": fmt_ist(expires, "%d %b %Y"), "link": link,
+                 "phone": W.direct_number(db, actor["id"]) or W.COMPANY_NUMBER}
+    if template_key == "targeted":
+        mtpl = "targeted_request"
+    else:
+        keys = W.FORM_REMINDER_KEYS if message == "reminder" else W.FORM_KEYS
+        t = W.pick(db, keys, variables)
+        mtpl = t["key"] if t else "deep_form_link"
     try:
         m = I.send(db, actor, contact_id=opp["contact_id"], opportunity_id=opp["id"], template_key=mtpl,
                    variables=variables, stored_variables={"link": "[personal link]"},  # the secret token is never stored

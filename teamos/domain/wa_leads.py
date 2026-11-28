@@ -47,6 +47,18 @@ def on_inbound(db, phone: str, text: str, referral: dict | None, profile_name: s
         return None                                   # someone asking for a job, not a lead
     words = " ".join([headline, ref.get("body") or "", text or ""])
     kind = "seller" if SELLER_WORDS.search(words) else "buyer"
+    detail = ("Click-to-WhatsApp ad" + (f": {headline}" if headline else "")) if from_ad else "New WhatsApp chat"
+    res = create_from_chat(db, phone, kind, profile_name, conv_id, detail, at)
+    if res and res.get("created"):
+        T.add_activity(db, None, "opportunity", res["opportunity_id"], "system",
+                       f"First message: “{(text or '')[:300]}”" + (f"\nAd link: {ref['source_url']}"
+                                                                   if ref.get("source_url") else ""))
+    return res
+
+
+def create_from_chat(db, phone: str, kind: str, profile_name: str | None, conv_id: int | None, detail: str,
+                     at: str | None = None) -> dict | None:
+    """Make a salon-owner or buyer lead for a WhatsApp number (shared in turn, first call in 10 minutes)."""
     from .progress import round_robin
     owner = round_robin(db, kind)
     actor = db.one("SELECT * FROM users WHERE role = 'super_admin' AND is_active = 1 ORDER BY id LIMIT 1")
@@ -54,7 +66,6 @@ def on_inbound(db, phone: str, text: str, referral: dict | None, profile_name: s
         return None
     name = re.sub(r"[^\w .'-]", "", (profile_name or "").strip())[:80] or "WhatsApp enquiry"
     due = to_iso(now_utc() + timedelta(minutes=10))
-    detail = ("Click-to-WhatsApp ad" + (f": {headline}" if headline else "")) if from_ad else "New WhatsApp chat"
     base = {"full_name": name, "phone": phone[-10:], "source": "whatsapp", "source_note": detail[:200],
             "consent_contact": "1", "owner_id": str(owner)}
     if kind == "seller":
@@ -74,7 +85,5 @@ def on_inbound(db, phone: str, text: str, referral: dict | None, profile_name: s
     if conv_id:
         db.execute("UPDATE conversations SET contact_id = ?, assigned_to = COALESCE(assigned_to, ?) WHERE id = ?",
                    (cid, owner, conv_id))
-    T.add_activity(db, actor["id"], "opportunity", opp_id, "system",
-                   f"New lead from WhatsApp — {detail}. First message: “{(text or '')[:300]}”"
-                   + (f"\nAd link: {ref['source_url']}" if ref.get("source_url") else ""))
+    T.add_activity(db, actor["id"], "opportunity", opp_id, "system", f"New lead from WhatsApp — {detail}.")
     return {"opportunity_id": opp_id, "created": True}

@@ -142,9 +142,13 @@ def _build(db, actor, opp, sid, first, sender):
             v["area"] = _area(db, opp["id"]) or "your preferred areas"
         blocks = []
         label = None
-    t = I.template(db, key)
+    from . import wa_auto as W
+    v["phone"] = W.direct_number(db, actor["id"]) or W.COMPANY_NUMBER
+    better = W.pick(db, W.with_direct([key]), v) if key in W.DIRECT else None
+    t = better or I.template(db, key)
     if not t:
         return None
+    key = t["key"]
     st = messaging.whatsapp_status(I._config())
     probs = I.template_problems(t, v, st["live"])
     gate_blocks, warns = I.check_send(db, actor, opp["contact_id"], t["category"])

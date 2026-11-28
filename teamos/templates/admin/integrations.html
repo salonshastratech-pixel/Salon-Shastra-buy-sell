@@ -1,26 +1,14 @@
-{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% extends "base.html" %}{% from "macros.html" import csrf %}{% from "admin/_settings_form.html" import settings_form with context %}
 {% block title %}Integrations{% endblock %}
-{% macro settings_form(c) %}
-<form method="post" class="form-grid">{{ csrf() }}<input type="hidden" name="action" value="settings"><input type="hidden" name="connector" value="{{ c.key }}">
-  {% for k, label, secret, help in c.settings %}
-  <div class="field {{ 'full' if k in ('WHATSAPP_ACCESS_TOKEN', 'PUBLIC_BASE_URL') }}"><label for="s-{{ k }}">{{ label }}
-    {% if k in from_server %}<span class="badge grey">set on the server</span>{% elif saved.get(k) %}<span class="badge ok">set</span>{% endif %}</label>
-    {% if k in from_server %}<input id="s-{{ k }}" disabled placeholder="Managed by the server's environment settings">
-    {% elif secret %}<input id="s-{{ k }}" name="{{ k }}" type="password" autocomplete="new-password" placeholder="{{ 'Saved — leave empty to keep' if saved.get(k) else '' }}">
-    {% else %}<input id="s-{{ k }}" name="{{ k }}" value="{{ saved.get(k, '') }}" autocomplete="off">{% endif %}
-    {% if help %}<div class="help">{{ help }}</div>{% endif %}
-    {% if k == 'WHATSAPP_VERIFY_TOKEN' and k not in from_server %}<div class="inline" style="margin-top:6px"><button class="btn sm" form="gen-verify" title="Makes a long random token, saves it, and shows it once to copy into Meta">Generate one for me</button></div>
-      <div class="help">Meta → Use cases → Connect on WhatsApp → Customise → Configuration → Webhook: Callback URL <code class="copy">{{ webhook_url }}</code> and this verify token.</div>{% endif %}</div>
-  {% endfor %}
-  <div class="full"><button class="btn primary">Save {{ c.name.split(' (')[0] }} settings</button>
-    <span class="small muted">Secrets are stored encrypted and never shown again. Type a single "-" to clear a value.</span></div>
-</form>
-{% if c.key == 'whatsapp' %}<form id="gen-verify" method="post" hidden>{{ csrf() }}<input type="hidden" name="action" value="verify_token"></form>{% endif %}
-{% endmacro %}
+
 {% block content %}
 <div class="ph"><div><h1>Integrations</h1><div class="sub">Everything the app connects to, set up here by an admin. Nothing is shown as live unless it is.</div></div></div>
 
-{% for c in CONNECTORS if c.status == 'built' %}
+<div class="card" id="whatsapp"><div class="card-h"><h2>WhatsApp</h2><span class="badge {{ 'ok' if wa.live else 'warn' }}">{{ 'LIVE' if wa.live else 'TEST-ONLY' }}</span></div>
+  <p class="small">WhatsApp now has its own section — connection, Meta standing, templates, reply flows, media, automations, bulk messages, team numbers and the message log.</p>
+  <a class="btn primary" href="{{ url_for('admin.whatsapp') }}">Open WhatsApp →</a></div>
+
+{% for c in CONNECTORS if c.status == 'built' and c.key != 'whatsapp' %}
 <div class="card" id="{{ c.key }}">
   <div class="card-h"><h2>{{ c.name }}</h2>
     {% if c.key == 'whatsapp' %}<span class="badge {{ 'ok' if wa.live else 'warn' }}">{{ 'LIVE' if wa.live else 'TEST-ONLY' }}</span>
@@ -91,8 +79,5 @@
   <div class="card"><h2>Other settings</h2><table class="small">
     <tr><td>Document encryption key (FILES_KEY)</td><td>{% if files_ok %}<span class="badge ok">set</span>{% else %}<span class="badge bad">missing — uploads and saved secrets refused</span>{% endif %}</td></tr>
     <tr><td>Public address for customer links</td><td>{{ public_url or 'not set — uses the address of each request' }}</td></tr></table></div>
-  <div class="card"><div class="card-h"><h2>Webhook events</h2>{% if failed %}<form method="post">{{ csrf() }}<input type="hidden" name="action" value="retry"><button class="btn sm">Retry {{ failed }} failed</button></form>{% endif %}</div>
-    <p class="small muted">Each provider event is stored once; repeats are ignored. Failures stay here with their error until processed.</p>
-    <table class="small">{% for e in events %}<tr><td class="mono">{{ e.event_id[:24] }}</td><td>{{ e.kind }}</td><td><span class="badge {{ 'ok' if e.status == 'processed' else 'bad' if e.status == 'failed' else 'grey' }}">{{ e.status }}</span>{% if e.error %}<div class="unknown">{{ e.error }}</div>{% endif %}</td><td>{{ e.received_at|rel }}</td></tr>{% else %}<tr><td class="empty">No events received.</td></tr>{% endfor %}</table></div>
 </div>
 {% endblock %}

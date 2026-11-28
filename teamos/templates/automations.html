@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
 {% block title %}Automations{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>Automations</h1><div class="sub">Everything TeamOS does by itself. It only creates tasks, alerts and drafts — it never approves disclosures, moves money or messages customers on its own.</div></div>
+<div class="ph"><div><h1>Automations</h1><div class="sub" id="wa">Everything TeamOS does by itself. It never approves disclosures or moves money. The WhatsApp ones message customers only through the consent-checked gate (after GO LIVE) — pause any of them here.</div></div>
   {% if can('settings.manage') %}<div class="actions"><form method="post">{{ csrf() }}<input type="hidden" name="key" value="_all"><input type="hidden" name="on" value="{{ '1' if o.all_paused else '0' }}">
     <button class="btn {{ 'primary' if o.all_paused else 'danger' }}">{{ 'Resume everything' if o.all_paused else 'Pause everything' }}</button></form></div>{% endif %}</div>
 

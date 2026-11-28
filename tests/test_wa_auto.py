@@ -53,13 +53,15 @@ def test_connected_thanks_then_stage_message_and_nothing_for_do_not_contact(auto
     c = login("buyer@t.test")
     c.post(f"/buyers/{bid}/call", {"outcome": "connected", "note": "Good chat", "next_title": "Call back",
                                    "next_due": "2030-01-01T11:00"})
-    assert [m["template_key"] for m in _out(db, bid)] == ["thanks_direct_buyer"]
+    out = _out(db, bid)
+    assert [m["template_key"] for m in out] == ["thanks_direct_buyer", "form_link_direct"]   # thanks + their form
+    assert "/f/i/" not in out[1]["body"] and "+91 90148 17273" in out[1]["body"]           # link never stored
     # a stage change sends that stage's message
     harika = user(db, "buyer@t.test")
     db.execute("UPDATE opportunities SET stage = 'qualified_shortlist' WHERE id = ?", (bid,))
     with auto.test_request_context():
         r = W.stage_changed(db, harika, bid, "qualified_shortlist")
-        assert r["status"] == "sent" and _out(db, bid)[-1]["template_key"] == "shortlist_update"
+        assert r["status"] == "sent" and _out(db, bid)[-1]["template_key"] == "shortlist_update_direct"
         assert W.stage_changed(db, harika, bid, "qualified_shortlist")["status"] == "skipped"   # once a month at most
     dnc = _lead(db, "9300330003", "Mohan")
     c.post(f"/buyers/{dnc}/call", {"outcome": "do_not_contact", "note": "asked"})
@@ -111,7 +113,7 @@ def test_new_leads_welcomed_visits_reminded(auto, db):
         W.nudges(db, auto.config)
         W.nudges(db, auto.config)
     keys = [m["template_key"] for m in _out(db, old)]
-    assert keys == ["visit_confirm"]                        # old lead not welcomed; reminder sent once
+    assert keys == ["visit_reminder_direct"]                # old lead not welcomed; reminder sent once
     assert len(_out(db, bid)) == 1
 
 
@@ -190,7 +192,7 @@ def test_admin_enters_the_daily_limit_when_meta_does_not_report_it(app, db, logi
     messaging.save_standing(db, {"tier": None, "quality": "GREEN", "verification": "verified", "checked_at": now_iso()})
     assert messaging.daily_cap(db) == 250
     admin = login("admin@t.test")
-    page = admin.get("/admin/integrations").data.decode()
+    page = admin.get("/admin/whatsapp").data.decode()
     assert "Messaging limit" in page and 'value="wa_limit"' in page
     admin.post("/admin/integrations", {"action": "wa_limit", "tier": "TIER_2K"})
     assert messaging.daily_cap(db) == 2000
@@ -200,3 +202,60 @@ def test_admin_enters_the_daily_limit_when_meta_does_not_report_it(app, db, logi
     assert messaging.daily_cap(db) == 2000
     messaging.save_standing(db, {"tier": "TIER_10K", "checked_at": now_iso()})       # Meta's own figure wins
     assert messaging.daily_cap(db) == 10000
+
+
+def test_unfilled_form_is_reminded_with_a_fresh_link_at_most_three_times(auto, db, login):
+    bid = _lead(db, "9300330010")
+    c = login("buyer@t.test")
+    c.post(f"/buyers/{bid}/call", {"outcome": "connected", "note": "ok", "next_title": "Call", "next_due": "2030-01-01T11:00"})
+    assert db.scalar("SELECT COUNT(*) FROM form_invitations WHERE opportunity_id = ? AND status = 'sent'", (bid,)) == 1
+    for n in range(1, 5):          # four rounds, two days apart: three reminders, then it stops
+        db.execute("UPDATE form_invitations SET created_at = ? WHERE opportunity_id = ?",
+                   (to_iso(now_utc() - timedelta(days=3)), bid))
+        db.execute("UPDATE messages SET created_at = ? WHERE created_at > ?",
+                   (to_iso(now_utc() - timedelta(days=2, hours=n)), to_iso(now_utc() - timedelta(days=1))))
+        with auto.test_request_context():
+            W.nudges(db, auto.config)
+    keys = [m["template_key"] for m in _out(db, bid)]
+    assert keys.count("form_reminder_direct") == 3
+    rem = next(m for m in _out(db, bid) if m["template_key"] == "form_reminder_direct")
+    assert "answers so far are saved" in rem["body"] and "+91 90148 17273" in rem["body"]
+    assert db.scalar("SELECT COUNT(*) FROM form_invitations WHERE opportunity_id = ? AND status IN "
+                     "('sent','opened','started')", (bid,)) == 1                         # only the newest link works
+
+
+def test_spoken_to_but_never_sent_the_form_gets_it(auto, db):
+    bid = _lead(db, "9300330011")
+    db.execute("UPDATE opportunities SET stage = 'connected', last_contact_at = ? WHERE id = ?",
+               (to_iso(now_utc() - timedelta(hours=5)), bid))
+    db.execute("UPDATE opportunities SET created_at = ? WHERE id = ?", (to_iso(now_utc() - timedelta(days=3)), bid))
+    with auto.test_request_context():
+        W.nudges(db, auto.config)
+    assert [m["template_key"] for m in _out(db, bid)] == ["form_link_direct"]
+    db.execute("UPDATE form_invitations SET status = 'submitted' WHERE opportunity_id = ?", (bid,))
+    db.execute("UPDATE form_invitations SET created_at = ? WHERE opportunity_id = ?",
+               (to_iso(now_utc() - timedelta(days=4)), bid))
+    with auto.test_request_context():
+        W.nudges(db, auto.config)
+    assert len(_out(db, bid)) == 1                                                       # filled: no reminders
+
+
+def test_the_person_responsible_for_the_call_back_gives_their_number(auto, db, login):
+    db.execute("UPDATE users SET wa_number = '+919490053303' WHERE email = 'seller@t.test'")
+    bid = _lead(db, "9300330012")
+    shaheen = user(db, "seller@t.test")
+    c = login("buyer@t.test")
+    c.post(f"/buyers/{bid}/call", {"outcome": "callback_requested", "note": "after 5", "next_title": "Call back",
+                                   "next_due": "2030-01-01T17:00"})
+    db.execute("UPDATE tasks SET assignee_id = ? WHERE entity_id = ? AND status = 'open'", (shaheen["id"], bid))
+    db.execute("DELETE FROM messages")
+    c.post(f"/buyers/{bid}/call", {"outcome": "callback_requested", "note": "after 6"})
+    m = _out(db, bid)[-1]
+    assert m["template_key"] == "callback_confirm_direct"
+    assert "this is Shaheen" in m["body"] and "+91 94900 53303" in m["body"]
+
+
+def test_every_automated_message_has_a_version_with_the_direct_number():
+    for base, direct in W.DIRECT.items():
+        body = messaging.TEMPLATES[direct][2]
+        assert "{phone}" in body and "STOP" in body, direct

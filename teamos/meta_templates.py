@@ -21,7 +21,10 @@ META_CATEGORY = {
     "docs_checklist": "UTILITY", "funds_proof": "UTILITY", "listing_live": "UTILITY", "shortlist_update": "UTILITY",
     "next_steps": "UTILITY", "welcome_direct": "UTILITY", "missed_call_direct": "UTILITY",
     "thanks_direct_seller": "UTILITY", "thanks_direct_buyer": "UTILITY", "franchise_invite": "MARKETING",
-    "seller_valuation_invite": "MARKETING", "inactive_followup": "MARKETING", "market_update": "MARKETING", "optout_confirm": "REPLY",
+    "seller_valuation_invite": "MARKETING", "form_link_direct": "UTILITY", "form_reminder_direct": "UTILITY",
+    "callback_confirm_direct": "UTILITY", "visit_reminder_direct": "UTILITY", "next_steps_direct": "UTILITY",
+    "docs_checklist_direct": "UTILITY", "funds_proof_direct": "UTILITY", "listing_live_direct": "UTILITY",
+    "shortlist_update_direct": "UTILITY", "inactive_followup": "MARKETING", "market_update": "MARKETING", "optout_confirm": "REPLY",
 }
 # Example values Meta asks for when a template is submitted.
 SAMPLES = {"name": "Ravi", "sender": "Harika", "link": "https://team.salonshastra.com/f/i/abc123",

@@ -1,0 +1,558 @@
+"""WhatsApp reply flows: what TeamOS answers when a prospect writes in or taps a button — per category (salon owner,
+investor / buyer, academy, job seeker), with images, videos, audio and documents an admin uploads.
+
+How it works
+* A step = text (with {name}, {advisor}, {phone}) + optional media + up to 3 tap buttons or a pick-list of up to 10.
+  Each button does one thing: open another step, choose a category (creates the lead in the right place), send the
+  personal form link, send the investor deck, book a call-back with the advisor, show the advisor's number, or a link.
+* Unknown numbers get the "start" step (which category are you?). Known people who say hi / menu get their category's
+  menu. "Not interested" gets a polite close and a task for the owner. Outside working hours: the after-hours step.
+* Replies are inside WhatsApp's 24-hour window after the prospect's own message: free-form and interactive messages,
+  no template approval, no charge. Opted-out / do-not-contact people get nothing. Every message is in the inbox.
+* Media are sent to Meta as a link to our own unguessable address (/wa/m/<token>), so nothing expires.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import secrets
+from datetime import timedelta
+
+from .. import audit, messaging
+from ..permissions import user_can
+from ..timeutil import IST, now_iso, now_utc, to_iso
+from . import inbox as I
+from . import tasks as T
+from .errors import PermissionDenied, ValidationError
+
+log = logging.getLogger("teamos.wa_flows")
+AUTOMATION = "wa_flows"
+FLOWS = {"start": "First message (unknown number)", "seller": "Salon owners", "buyer": "Investors / buyers",
+         "academy": "Academy", "job": "Job seekers", "general": "Everyone"}
+CATEGORY_MENU = {"seller": "seller_menu", "buyer": "buyer_menu", "academy": "academy_menu", "job": "job_menu"}
+ACTIONS = {"step": "Open another step", "category": "Choose category (creates the lead)",
+           "form": "Send their form link", "deck": "Send the Franchise & Partnership Models (investors)",
+           "callback": "Book a call-back with their advisor", "advisor": "Show their advisor's number",
+           "url": "Send a web link"}
+MENU_WORDS = {"hi", "hii", "hiii", "hello", "hey", "menu", "start over", "info", "details", "help", "options",
+              "namaste", "hai", "helo"}
+NOT_INTERESTED = {"not interested", "no thanks", "no thank you", "not now", "no", "not intrested", "dont call",
+                  "don't call", "do not call"}
+INTERESTED = {"yes", "interested", "call me", "yes please", "call", "please call", "call back", "callback", "ok call"}
+WORK_HOURS = (9, 21)                 # IST; outside this the after-hours step answers
+REPEAT_H = 12                        # the same automatic step is not repeated to a person within this many hours
+
+LIMITS = {"image": 5, "video": 16, "audio": 16, "document": 16}            # MB, Meta's limits (form upload ≤ 16 MB)
+MIME_KIND = {"image/jpeg": "image", "image/png": "image", "video/mp4": "video", "video/3gpp": "video",
+             "audio/mpeg": "audio", "audio/mp4": "audio", "audio/aac": "audio", "audio/ogg": "audio",
+             "audio/amr": "audio", "application/pdf": "document"}
+EXT = {"image/jpeg": ".jpg", "image/png": ".png", "video/mp4": ".mp4", "video/3gpp": ".3gp", "audio/mpeg": ".mp3",
+       "audio/mp4": ".m4a", "audio/aac": ".aac", "audio/ogg": ".ogg", "audio/amr": ".amr", "application/pdf": ".pdf"}
+
+DEFAULT_STEPS = [
+    ("start", "start", "Which category?", "Hello {name} 👋 Welcome to *Salon Shastra* — India's salon business "
+     "exchange.\n\nWe help salon owners sell or find partners, investors own profitable salons, and people build a "
+     "career in beauty.\n\nWhat brings you here?", "list", "Choose",
+     [("I own a salon", "category", "seller"), ("I want to invest / own a salon", "category", "buyer"),
+      ("Academy courses", "category", "academy"), ("Job in a salon", "category", "job")]),
+    ("seller_menu", "seller", "Salon owner menu", "Great to meet you, {name}! 💈\n\nWe help salon owners *sell "
+     "confidentially*, *bring in a partner* and get a *free valuation* — your salon's name is never shared without your "
+     "approval.\n\nYour advisor is *{advisor}* ({phone}). How can we help?", "buttons", None,
+     [("Free valuation", "form", ""), ("Talk to my advisor", "callback", ""), ("How it works", "step", "seller_how")]),
+    ("seller_how", "seller", "How selling works", "How it works, {name}:\n\n1️⃣ Share your salon's details (private "
+     "form)\n2️⃣ We value it and verify documents\n3️⃣ We match serious, verified buyers — confidentially\n4️⃣ We "
+     "support you till handover\n\nNo listing on public sites. You approve every step.", "buttons", None,
+     [("Free valuation", "form", ""), ("Talk to my advisor", "callback", "")]),
+    ("buyer_menu", "buyer", "Investor menu", "Welcome, {name}! ✨\n\nOwn a profitable salon with *Salon Shastra* — we "
+     "find the location, set it up, hire and train the team, and run it with you.\n\nYour advisor is *{advisor}* "
+     "({phone}). What would you like?", "buttons", None,
+     [("Franchise models", "deck", ""), ("Buy a running salon", "form", ""), ("Talk to my advisor", "callback", "")]),
+    ("academy_menu", "academy", "Academy menu", "Hello {name}! 🎓 *Salon Shastra Academy* trains you in hairdressing, "
+     "barbering, colour, skin and nails — with hands-on practice and placement support.\n\nWhat would you like?",
+     "buttons", None, [("Course details", "step", "academy_courses"), ("Apply now", "form", ""),
+                       ("Talk to a counsellor", "callback", "")]),
+    ("academy_courses", "academy", "Academy courses", "Our courses:\n• Hairdressing (cutting & styling)\n• Men's "
+     "barbering & grooming\n• Hair colour & chemical treatments\n• Skin & beauty\n• Nail art\n\nBatches every month, "
+     "weekday and weekend options.", "buttons", None,
+     [("Apply now", "form", ""), ("Talk to a counsellor", "callback", "")]),
+    ("job_menu", "job", "Job seeker menu", "Hello {name}! 💼 We place stylists, barbers, beauticians and salon "
+     "managers in good salons across the city.\n\nShare your profile and our team will call you with matching "
+     "openings.", "buttons", None, [("Share my profile", "form", ""), ("Talk to our team", "callback", "")]),
+    ("advisor", "general", "Advisor's number", "Your advisor is *{advisor}*. Call or WhatsApp {phone} — or reply "
+     "here and we'll get back to you soon.", "none", None, []),
+    ("callback_booked", "general", "Call-back booked", "Done, {name} ✅ *{advisor}* will call you shortly (within working "
+     "hours, 9 am – 9 pm). You can also reach them on {phone}.", "none", None, []),
+    ("not_interested", "general", "Not interested", "No problem, {name} — thank you for letting us know. 🙏 If anything "
+     "changes, just reply *menu* here any time.", "none", None, []),
+    ("after_hours", "general", "After hours", "Thank you for your message, {name}! 🌙 Our team is back at 9 am. "
+     "*{advisor}* will get back to you — or reach them on {phone}.", "none", None, []),
+]
+
+
+# -- steps -------------------------------------------------------------------------------------
+def ensure_steps(db) -> None:
+    have = {r["key"] for r in db.all("SELECT key FROM wa_flow_steps")}
+    missing = [s for s in DEFAULT_STEPS if s[0] not in have]
+    if not missing:
+        return
+    now = now_iso()
+    with db:
+        for pos, (key, flow, title, body, style, list_button, opts) in enumerate(DEFAULT_STEPS):
+            if key in have:
+                continue
+            db.insert("wa_flow_steps", {"key": key, "flow": flow, "title": title, "body": body, "style": style,
+                                        "list_button": list_button,
+                                        "options": json.dumps([{"label": a, "action": b, "target": c}
+                                                               for a, b, c in opts]),
+                                        "is_active": 1, "position": pos, "updated_at": now})
+
+
+def steps(db) -> list[dict]:
+    ensure_steps(db)
+    rows = db.all("SELECT s.*, m.kind AS media_kind, m.title AS media_title, m.token AS media_token, m.mime AS media_mime "
+                  "FROM wa_flow_steps s LEFT JOIN wa_media m ON m.id = s.media_id ORDER BY s.position, s.id")
+    for r in rows:
+        r["opts"] = json.loads(r["options"] or "[]")
+    return rows
+
+
+def step(db, key: str) -> dict | None:
+    ensure_steps(db)
+    r = db.one("SELECT s.*, m.kind AS media_kind, m.token AS media_token, m.mime AS media_mime, m.filename AS "
+               "media_filename FROM wa_flow_steps s LEFT JOIN wa_media m ON m.id = s.media_id WHERE s.key = ?", (key,))
+    if r:
+        r["opts"] = json.loads(r["options"] or "[]")
+    return r
+
+
+def save_step(db, actor, step_id: int, form) -> None:
+    if not user_can(db, actor, "settings.manage"):
+        raise PermissionDenied("settings.manage")
+    s = db.one("SELECT * FROM wa_flow_steps WHERE id = ?", (step_id,))
+    if not s:
+        raise ValidationError("Step not found.")
+    body = (form.get("body") or "").strip()
+    if not body:
+        raise ValidationError({"body": "Write the message."})
+    if len(body) > 1024:
+        raise ValidationError({"body": f"WhatsApp allows 1,024 characters here ({len(body)} now)."})
+    style = form.get("style") if form.get("style") in ("buttons", "list", "none") else "buttons"
+    keys = {r["key"] for r in db.all("SELECT key FROM wa_flow_steps")}
+    opts = []
+    for i in range(10):
+        label = (form.get(f"opt_label_{i}") or "").strip()
+        if not label:
+            continue
+        action = form.get(f"opt_action_{i}") if form.get(f"opt_action_{i}") in ACTIONS else "advisor"
+        target = (form.get(f"opt_target_{i}") or "").strip()
+        limit = 20 if style == "buttons" else 24
+        if len(label) > limit:
+            raise ValidationError({"options": f"“{label}” is too long — WhatsApp allows {limit} characters."})
+        if action == "step" and target not in keys:
+            raise ValidationError({"options": f"“{label}” opens a step — choose which one."})
+        if action == "category" and target not in CATEGORY_MENU:
+            raise ValidationError({"options": f"“{label}” chooses a category — pick one."})
+        if action == "url" and not target.startswith("https://"):
+            raise ValidationError({"options": f"“{label}” sends a link — enter an address starting with https://"})
+        opts.append({"label": label, "action": action, "target": target})
+    if style == "buttons" and len(opts) > 3:
+        raise ValidationError({"options": "Tap buttons: at most 3. Use a pick-list for up to 10."})
+    if style == "list" and not opts:
+        raise ValidationError({"options": "A pick-list needs at least one option."})
+    if style == "none":
+        opts = []
+    media = form.get("media_id")
+    media_id = int(media) if media and str(media).isdigit() and db.scalar(
+        "SELECT id FROM wa_media WHERE id = ?", (int(media),)) else None
+    with db:
+        db.update("wa_flow_steps", step_id, {
+            "title": (form.get("title") or s["title"]).strip()[:80], "body": body, "style": style,
+            "options": json.dumps(opts), "media_id": media_id,
+            "list_button": ((form.get("list_button") or "Choose").strip()[:20]) if style == "list" else None,
+            "is_active": 1 if form.get("is_active", "1") == "1" else 0, "updated_by": actor["id"],
+            "updated_at": now_iso()})
+        audit.record(db, actor["id"], "wa_flow.step_saved", "wa_flow_step", step_id, {"key": s["key"]})
+
+
+# -- media library --------------------------------------------------------------------------------
+def sniff(data: bytes) -> str | None:
+    h = data[:16]
+    if h.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if h.startswith(b"\x89PNG"):
+        return "image/png"
+    if h.startswith(b"%PDF"):
+        return "application/pdf"
+    if h[4:8] == b"ftyp":
+        brand = h[8:12]
+        if brand.startswith(b"3g"):
+            return "video/3gpp"
+        if brand in (b"M4A ", b"M4B "):
+            return "audio/mp4"
+        return "video/mp4"
+    if h.startswith(b"OggS"):
+        return "audio/ogg"
+    if h.startswith(b"ID3") or h[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "audio/mpeg"
+    if h.startswith(b"#!AMR"):
+        return "audio/amr"
+    if h[:2] in (b"\xff\xf1", b"\xff\xf9"):
+        return "audio/aac"
+    return None
+
+
+def upload(db, actor, data: bytes, filename: str, title: str | None) -> int:
+    if not user_can(db, actor, "settings.manage"):
+        raise PermissionDenied("settings.manage")
+    if not data:
+        raise ValidationError({"file": "Choose a file."})
+    mime = sniff(data)
+    if mime not in MIME_KIND:
+        raise ValidationError({"file": "WhatsApp accepts JPG/PNG images, MP4/3GP videos, MP3/M4A/AAC/OGG/AMR audio "
+                                       "and PDF documents."})
+    kind = MIME_KIND[mime]
+    if len(data) > LIMITS[kind] * 1024 * 1024:
+        raise ValidationError({"file": f"Too big for WhatsApp: {kind}s can be at most {LIMITS[kind]} MB "
+                                       f"(this is {len(data) / 1048576:.1f} MB)."})
+    name = (filename or "file").rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:120]
+    with db:
+        mid = db.insert("wa_media", {"token": secrets.token_urlsafe(18), "kind": kind, "mime": mime, "filename": name,
+                                     "size_bytes": len(data), "data": base64.b64encode(data).decode(),
+                                     "title": (title or "").strip()[:120] or name, "uploaded_by": actor["id"],
+                                     "created_at": now_iso()})
+        audit.record(db, actor["id"], "wa_flow.media_uploaded", "wa_media", mid, {"kind": kind, "bytes": len(data)})
+    return mid
+
+
+def media_list(db) -> list[dict]:
+    rows = db.all("SELECT id, token, kind, mime, filename, size_bytes, title, created_at FROM wa_media ORDER BY id DESC")
+    used = {}
+    for r in db.all("SELECT media_id, title FROM wa_flow_steps WHERE media_id IS NOT NULL"):
+        used.setdefault(r["media_id"], []).append(r["title"])
+    for r in rows:
+        r["used_in"] = used.get(r["id"], [])
+    return rows
+
+
+def media_bytes(db, token: str) -> dict | None:
+    r = db.one("SELECT mime, data, filename, token FROM wa_media WHERE token = ?", (token,))
+    if not r:
+        return None
+    return {"mime": r["mime"], "bytes": base64.b64decode(r["data"]), "filename": r["filename"]}
+
+
+def delete_media(db, actor, media_id: int) -> None:
+    if not user_can(db, actor, "settings.manage"):
+        raise PermissionDenied("settings.manage")
+    if db.scalar("SELECT COUNT(*) FROM wa_flow_steps WHERE media_id = ?", (media_id,)):
+        raise ValidationError("It is used in a step — remove it there first.")
+    with db:
+        db.execute("DELETE FROM wa_media WHERE id = ?", (media_id,))
+        audit.record(db, actor["id"], "wa_flow.media_deleted", "wa_media", media_id, {})
+
+
+def media_url(token: str, mime: str) -> str:
+    from . import wa_auto as W
+    return f"{W.link_base()}/wa/m/{token}{EXT.get(mime, '')}"
+
+
+# -- building and sending a step ---------------------------------------------------------------------
+def payloads(st: dict, v: dict) -> list[tuple[dict, str]]:
+    """The WhatsApp messages for one step: [(payload, plain summary for the inbox)]."""
+    body = messaging.render(st["body"], v)[:1024]
+    opts = st["opts"] if st["style"] != "none" else []
+    out = []
+    media = None
+    if st.get("media_token"):
+        media = {"kind": st["media_kind"], "link": media_url(st["media_token"], st["media_mime"]),
+                 "filename": st.get("media_filename")}
+    header = None
+    if media and media["kind"] == "audio":
+        out.append(({"type": "audio", "audio": {"link": media["link"]}}, "[audio]"))
+    elif media and (not opts or st["style"] == "list"):
+        m = {"link": media["link"]}
+        if media["kind"] == "document":
+            m["filename"] = media["filename"] or "Salon Shastra.pdf"
+        if not opts:
+            m["caption"] = body
+            out.append(({"type": media["kind"], media["kind"]: m}, f"[{media['kind']}] {body}"))
+            return out
+        out.append(({"type": media["kind"], media["kind"]: m}, f"[{media['kind']}]"))
+    elif media:
+        header = {"type": media["kind"], media["kind"]: {"link": media["link"], **(
+            {"filename": media["filename"] or "Salon Shastra.pdf"} if media["kind"] == "document" else {})}}
+    if not opts:
+        out.append(({"type": "text", "text": {"body": body, "preview_url": True}}, body))
+        return out
+    ids = [f"f:{st['key']}:{i}" for i in range(len(opts))]
+    if st["style"] == "buttons":
+        inter = {"type": "button", "body": {"text": body},
+                 "action": {"buttons": [{"type": "reply", "reply": {"id": ids[i], "title": o["label"][:20]}}
+                                        for i, o in enumerate(opts[:3])]}}
+        if header:
+            inter["header"] = header
+    else:
+        inter = {"type": "list", "body": {"text": body},
+                 "action": {"button": (st.get("list_button") or "Choose")[:20],
+                            "sections": [{"title": "Options", "rows": [{"id": ids[i], "title": o["label"][:24]}
+                                                                         for i, o in enumerate(opts[:10])]}]}}
+    out.append(({"type": "interactive", "interactive": inter},
+                body + "\n[" + " | ".join(o["label"] for o in opts) + "]"))
+    return out
+
+
+def _contact_bits(db, conv: dict) -> tuple[dict | None, dict | None]:
+    """(open opportunity, open inquiry) for this conversation's number."""
+    opp = db.one("SELECT o.*, c.full_name AS contact_name, c.do_not_contact, c.phone_normalized FROM opportunities o "
+                 "JOIN contacts c ON c.id = o.contact_id WHERE (c.phone_normalized = ? OR c.alt_phone_normalized = ?) "
+                 "AND o.status <> 'closed' ORDER BY o.id DESC LIMIT 1", (conv["phone"], conv["phone"]))
+    inq = None if opp else db.one("SELECT * FROM inquiries WHERE (phone_normalized = ? OR alt_phone = ?) ORDER BY id "
+                                  "DESC LIMIT 1", (conv["phone"], conv["phone"]))
+    return opp, inq
+
+
+def _advisor(db, opp, inq) -> dict | None:
+    from . import wa_auto as W
+    if opp:
+        return W.responsible(db, opp)
+    if inq and inq.get("owner_id"):
+        return db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (inq["owner_id"],))
+    return None
+
+
+def variables(db, conv, opp, inq, profile_name=None) -> dict:
+    from . import wa_auto as W
+    adv = _advisor(db, opp, inq)
+    name = (opp or {}).get("contact_name") or (inq or {}).get("full_name") or profile_name or ""
+    first = (name.split() or ["there"])[0]
+    if first.lower() in ("whatsapp", "salon"):
+        first = "there"
+    return {"name": first, "advisor": adv["full_name"].split()[0] if adv else "our team",
+            "phone": (W.direct_number(db, adv["id"]) if adv else None) or W.COMPANY_NUMBER}
+
+
+def send_step(db, conv: dict, key: str, profile_name: str | None = None, force: bool = False) -> int:
+    """Send one step to this conversation (inside the 24-hour window). Returns how many messages went out."""
+    st = step(db, key)
+    if not st or not st["is_active"]:
+        return 0
+    if not force and conv.get("flow_step") == key and (conv.get("flow_at") or "") >= to_iso(
+            now_utc() - timedelta(hours=REPEAT_H)) and key in ("start", "after_hours"):
+        return 0
+    opp, inq = _contact_bits(db, conv)
+    v = variables(db, conv, opp, inq, profile_name)
+    prov = messaging.provider(I._config())
+    n = 0
+    for payload, summary in payloads(st, v):
+        res = send_raw(prov, conv["phone"], payload, conv.get("business_number_id"))
+        now = now_iso()
+        db.insert("messages", {"conversation_id": conv["id"], "direction": "out", "kind": "text",
+                               "template_key": "flow:" + key, "body": summary[:4000], "status": res["status"],
+                               "provider": prov.name, "provider_message_id": res.get("provider_message_id"),
+                               "error": res.get("detail") if res["status"] == "failed" else None,
+                               "opportunity_id": opp["id"] if opp else None, "created_at": now, "status_at": now,
+                               "from_number_id": conv.get("business_number_id")})
+        n += 1
+    now = now_iso()
+    db.update("conversations", conv["id"], {"last_message_at": now, "last_outbound_at": now, "flow_step": key,
+                                            "flow_at": now, "updated_at": now})
+    return n
+
+
+def send_raw(prov, to_phone: str, payload: dict, from_number_id: str | None = None) -> dict:
+    if not hasattr(prov, "send_payload"):
+        return {"status": "failed", "detail": "This provider cannot send interactive messages"}
+    try:
+        return prov.send_payload(to_phone, payload, from_number_id)
+    except messaging.ProviderTimeout as e:
+        return {"status": "uncertain", "detail": f"No answer from Meta ({e})"}
+
+
+# -- what to do with an incoming message ---------------------------------------------------------
+def enabled(db) -> bool:
+    from . import automations as A
+    from . import wa_auto as W
+    cfg = I._config()
+    if cfg is not None and not cfg.get("AUTO_WHATSAPP", True):
+        return False
+    return W.live_or_rehearsal(cfg) and not A.paused(db, AUTOMATION)
+
+
+def after_hours(at=None) -> bool:
+    h = (at or now_utc()).astimezone(IST).hour
+    return not (WORK_HOURS[0] <= h < WORK_HOURS[1])
+
+
+def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile_name: str | None = None) -> str:
+    """Decide and send the automatic reply. Returns what happened (for logs and tests)."""
+    if not enabled(db):
+        return "off"
+    conv = db.one("SELECT * FROM conversations WHERE id = ?", (conv_id,))
+    if not conv:
+        return "no conversation"
+    word = (text or "").strip().lower().rstrip(".!? ")
+    if word in I.OPT_OUT_WORDS | I.OPT_IN_WORDS | I.UPDATES_WORDS:
+        return "handled elsewhere"
+    opp, inq = _contact_bits(db, conv)
+    contact_id = conv.get("contact_id") or (opp or {}).get("contact_id")
+    if contact_id and (I.opted_out(db, contact_id) or db.scalar("SELECT do_not_contact FROM contacts WHERE id = ?",
+                                                                (contact_id,))):
+        return "opted out"
+    if reply_id and reply_id.startswith("f:"):
+        return _on_option(db, conv, reply_id, profile_name)
+    if not opp and not inq:
+        return "start" if send_step(db, conv, "start", profile_name) else "start already sent"
+    category = opp["kind"] if opp else inq["kind"]
+    if word in MENU_WORDS:
+        send_step(db, conv, CATEGORY_MENU[category], profile_name, force=True)
+        return "menu"
+    if word in NOT_INTERESTED:
+        send_step(db, conv, "not_interested", profile_name, force=True)
+        _task(db, opp, inq, "Said “not interested” on WhatsApp — confirm and close, or nurture", "normal", 24 * 60)
+        return "not interested"
+    if word in INTERESTED:
+        _callback(db, conv, opp, inq, profile_name)
+        return "callback"
+    if after_hours():
+        return "after hours" if send_step(db, conv, "after_hours", profile_name) else "after hours already sent"
+    return "left for the team"
+
+
+def _on_option(db, conv, reply_id: str, profile_name) -> str:
+    try:
+        _f, key, idx = reply_id.split(":")
+        st = step(db, key)
+        opt = st["opts"][int(idx)]
+    except (ValueError, IndexError, TypeError, KeyError):
+        return "unknown option"
+    action, target = opt["action"], opt.get("target") or ""
+    opp, inq = _contact_bits(db, conv)
+    if action == "step":
+        send_step(db, conv, target, profile_name, force=True)
+    elif action == "category":
+        create_for_category(db, conv, target, profile_name)
+        send_step(db, db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],)), CATEGORY_MENU[target],
+                  profile_name, force=True)
+    elif action == "form":
+        _send_form(db, conv, opp, inq, profile_name)
+    elif action == "deck":
+        _send_deck(db, conv, opp, profile_name)
+    elif action == "callback":
+        _callback(db, conv, opp, inq, profile_name)
+    elif action == "advisor":
+        send_step(db, conv, "advisor", profile_name, force=True)
+    elif action == "url":
+        _text(db, conv, f"{opt['label']}: {target}", opp)
+    _note(db, opp, inq, f"Tapped “{opt['label']}” on WhatsApp")
+    return action
+
+
+def _text(db, conv, body: str, opp=None) -> None:
+    prov = messaging.provider(I._config())
+    res = send_raw(prov, conv["phone"], {"type": "text", "text": {"body": body[:4000], "preview_url": True}},
+                   conv.get("business_number_id"))
+    now = now_iso()
+    db.insert("messages", {"conversation_id": conv["id"], "direction": "out", "kind": "text", "template_key": "flow:text",
+                           "body": body[:4000], "status": res["status"], "provider": prov.name,
+                           "provider_message_id": res.get("provider_message_id"),
+                           "error": res.get("detail") if res["status"] == "failed" else None,
+                           "opportunity_id": opp["id"] if opp else None, "created_at": now, "status_at": now,
+                           "from_number_id": conv.get("business_number_id")})
+    db.update("conversations", conv["id"], {"last_message_at": now, "last_outbound_at": now, "updated_at": now})
+
+
+def _note(db, opp, inq, text) -> None:
+    if opp:
+        T.add_activity(db, None, "opportunity", opp["id"], "system", text)
+    elif inq:
+        T.add_activity(db, None, "inquiry", inq["id"], "system", text)
+
+
+def _task(db, opp, inq, title, priority, minutes) -> None:
+    owner = (opp or {}).get("primary_owner_id") or (inq or {}).get("owner_id")
+    if not owner:
+        return
+    etype, eid = ("opportunity", opp["id"]) if opp else ("inquiry", inq["id"])
+    if db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = ? AND entity_id = ? AND status = 'open' AND title = ?",
+                 (etype, eid, title)):
+        return
+    T.create_task(db, None, title=title, assignee_id=owner, due_at=T.first_contact_due(minutes), task_type="call",
+                  priority=priority, entity_type=etype, entity_id=eid)
+
+
+def _callback(db, conv, opp, inq, profile_name) -> None:
+    if not opp and not inq:
+        send_step(db, conv, "start", profile_name, force=True)
+        return
+    _task(db, opp, inq, "Asked for a call on WhatsApp — call now", "high", 30)
+    owner = (opp or {}).get("primary_owner_id") or (inq or {}).get("owner_id")
+    if owner:
+        name = (opp or {}).get("contact_name") or (inq or {}).get("full_name")
+        link = f"/{'buyers' if opp and opp['kind'] == 'buyer' else 'sellers'}/{opp['id']}" if opp else \
+            f"/inquiries/{inq['id']}"
+        T.notify(db, owner, "hot_lead", f"{name} asked for a call on WhatsApp — call now", link)
+    send_step(db, conv, "callback_booked", profile_name, force=True)
+
+
+def _send_form(db, conv, opp, inq, profile_name) -> None:
+    from . import wa_auto as W
+    if opp:
+        who = W.responsible(db, opp)
+        r = W.send_form(db, who, W._opp(db, opp["id"])) if who else {"status": "blocked"}
+        if r["status"] != "sent":
+            if W.open_form(db, opp):
+                _text(db, conv, "Your personal form link was sent to you recently — please use that message. "
+                                "Need a new one? Reply *call me* and your advisor will help.", opp)
+            else:
+                _callback(db, conv, opp, inq, profile_name)
+        return
+    if inq:
+        _text(db, conv, f"Please share your details here: {W.link_base()}/f/{inq['kind']} — it takes 2 minutes. "
+                        "Our team will call you after that.")
+        return
+    send_step(db, conv, "start", profile_name, force=True)
+
+
+def _send_deck(db, conv, opp, profile_name) -> None:
+    from . import offer as OF
+    from . import wa_auto as W
+    if not opp or opp["kind"] != "buyer":
+        send_step(db, conv, "start" if not opp else CATEGORY_MENU[opp["kind"]], profile_name, force=True)
+        return
+    link = f"{W.link_base()}/m/{OF.token(opp['id'])}"
+    who = W.responsible(db, opp)
+    _text(db, conv, OF.message(opp, who["full_name"].split()[0] if who else "Salon Shastra", link), opp)
+    if who:
+        OF.mark_sent(db, who, opp)
+
+
+def create_for_category(db, conv, kind: str, profile_name: str | None) -> None:
+    """The person chose a category in the first message: make the lead / inquiry (once) in the right place."""
+    from . import wa_leads
+    opp, inq = _contact_bits(db, conv)
+    if opp or inq:
+        return
+    if kind in ("seller", "buyer"):
+        wa_leads.create_from_chat(db, conv["phone"], kind, profile_name, conv["id"],
+                                  "WhatsApp chat — chose “" + {"seller": "I own a salon",
+                                                               "buyer": "I want to invest / own a salon"}[kind] + "”")
+        return
+    from . import inquiries as Q
+    from .progress import round_robin
+    admin = db.one("SELECT * FROM users WHERE role = 'super_admin' AND is_active = 1 ORDER BY id LIMIT 1")
+    owner = round_robin(db, "seller") or (admin or {}).get("id")
+    if not admin:
+        return
+    try:
+        iid = Q.create(db, admin, kind, {"full_name": (profile_name or "WhatsApp enquiry").strip()[:80] or "WhatsApp enquiry",
+                                   "phone": conv["phone"][-10:], "source": "whatsapp", "owner_id": str(owner),
+                                   "follow_up_due": "", "notes": "Chose this on WhatsApp", "allow_duplicate": ""})
+    except ValidationError:
+        log.info("inquiry from WhatsApp not created (duplicate or invalid)")
+        return
+    T.create_task(db, None, title=f"New {Q.KINDS[kind].lower()} on WhatsApp — call them", assignee_id=owner,
+                  due_at=T.first_contact_due(10), task_type="call", priority="high", entity_type="inquiry",
+                  entity_id=iid)
+    if conv.get("id"):
+        db.execute("UPDATE conversations SET assigned_to = COALESCE(assigned_to, ?) WHERE id = ?", (owner, conv["id"]))

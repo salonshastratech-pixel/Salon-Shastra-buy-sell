@@ -301,13 +301,24 @@ def jobs():
 @require("settings.manage")
 def integrations():
     """Honest integration status (UAT-48): never claims 'live' without verified credentials and approval."""
+    return _integrations_page("admin/integrations.html")
+
+
+@bp.route("/whatsapp", methods=["GET", "POST"])
+@require("settings.manage")
+def whatsapp():
+    """Tools & admin → WhatsApp: everything about WhatsApp communication in one place."""
+    return _integrations_page("admin/whatsapp.html")
+
+
+def _integrations_page(template: str):
     from flask import current_app
     from .. import messaging
     from ..domain import inbox as I
     db = get_db()
     if request.method == "POST" and request.form.get("action") == "retry":
         flash(I.retry_failed_events(db), "ok")
-        return redirect(url_for("admin.integrations"))
+        return redirect(request.path)
     from .. import integrations as IG
     act = request.form.get("action") if request.method == "POST" else None
     if act == "settings":
@@ -316,15 +327,15 @@ def integrations():
             flash(f"Saved: {', '.join(IG.SETTINGS[k][0] for k in changed)}." if changed else "Nothing changed.", "ok")
         except ValidationError as e:
             flash(" ".join(str(v) for v in e.errors.values()), "error")
-        return redirect(url_for("admin.integrations") + "#" + (request.form.get("connector") or ""))
+        return redirect(request.path + "#" + (request.form.get("connector") or ""))
     if act == "verify_token":
         try:
             IG.save(db, g.user, {"WHATSAPP_VERIFY_TOKEN": IG.new_verify_token()})
         except ValidationError as e:  # e.g. no encryption key on the server: say so instead of crashing
             flash(" ".join(str(v) for v in e.errors.values()), "error")
-            return redirect(url_for("admin.integrations") + "#whatsapp")
+            return redirect(request.path + "#whatsapp")
         flash("A new webhook verify token was generated and saved (encrypted). Show it once below to copy into Meta.", "ok")
-        return redirect(url_for("admin.integrations", show_token=1) + "#whatsapp")
+        return redirect(url_for("admin.whatsapp", show_token=1) + "#live")
     if act in ("go_live", "test_only"):
         try:
             if act == "go_live" and messaging.whatsapp_status(current_app.config)["missing"]:
@@ -334,7 +345,7 @@ def integrations():
                   else "WhatsApp is back in test-only mode.", "ok")
         except ValidationError as e:
             flash(" ".join(str(v) for v in e.errors.values()), "error")
-        return redirect(url_for("admin.integrations") + "#whatsapp")
+        return redirect(request.path + "#whatsapp")
     if act == "test_whatsapp":
         to = db.scalar("SELECT wa_number FROM users WHERE id = ?", (g.user["id"],)) or \
             (request.form.get("to") or "").strip()
@@ -348,14 +359,14 @@ def integrations():
             flash(f"Test message to {norm}: {res['status'].replace('_', ' ')}"
                   + (f" — {res.get('detail')}" if res.get("detail") else ""),
                   "ok" if res["status"] != "failed" else "error")
-        return redirect(url_for("admin.integrations") + "#whatsapp")
+        return redirect(request.path + "#whatsapp")
     if act == "wa_limit":
         try:
             messaging.set_manual_limit(db, g.user, request.form.get("tier") or None)
             flash("Daily WhatsApp limit saved — bulk sending now keeps to it.", "ok")
         except ValueError as e:
             flash(str(e), "error")
-        return redirect(url_for("admin.integrations") + "#standing")
+        return redirect(request.path + "#standing")
     if act == "wa_connect":
         lines = messaging.connect_and_check(current_app.config)
         for label, _ok, detail in lines:
@@ -365,7 +376,7 @@ def integrations():
         audit.record(db, g.user["id"], "integration.whatsapp_connect", None, None, {"ok": all(l[1] for l in lines)})
         for label, ok_, detail in lines:
             flash(f"{'✅' if ok_ else '⚠️'} {label}: {detail}", "ok" if ok_ else "error")
-        return redirect(url_for("admin.integrations") + "#whatsapp")
+        return redirect(request.path + "#whatsapp")
     if request.method == "POST" and request.form.get("action") == "team_number":
         f = request.form
         try:
@@ -373,7 +384,7 @@ def integrations():
             flash("WhatsApp number saved.", "ok")
         except ValidationError as e:
             flash(" ".join(str(v) for v in e.errors.values()), "error")
-        return redirect(url_for("admin.integrations") + "#numbers")
+        return redirect(request.path + "#numbers")
     cfg = current_app.config
     events = db.all("SELECT * FROM webhook_events ORDER BY id DESC LIMIT 30")
     import os as _os
@@ -381,7 +392,7 @@ def integrations():
     shown_token = None
     if request.args.get("show_token") and "WHATSAPP_VERIFY_TOKEN" not in from_server:
         shown_token = IG.overlay(db).get("WHATSAPP_VERIFY_TOKEN")
-    return render_template("admin/integrations.html", wa=messaging.whatsapp_status(cfg),
+    return render_template(template, wa=messaging.whatsapp_status(cfg),
                            email=messaging.email_provider(cfg), files_ok=bool(cfg.get("FILES_KEY")),
                            public_url=messaging.setting("PUBLIC_BASE_URL") or "", events=events,
                            CONNECTORS=IG.CONNECTORS, saved=IG.describe(db), from_server=from_server,

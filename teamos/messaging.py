@@ -96,6 +96,41 @@ TEMPLATES = {
                             "Hello {name}, this is {sender} from Salon Shastra. Thank you for your time today. I will "
                             "share options that fit your budget and preferred areas. For anything, call or WhatsApp me "
                             "directly on {phone}. Reply STOP to opt out."),
+    "form_link_direct": ("Detailed form link (with advisor's number)", "service",
+                         "Hello {name}, this is {sender} from Salon Shastra. As discussed, please share your details "
+                         "securely using this personal link: {link} . It is valid till {expires}. If you need any help "
+                         "filling it, call or WhatsApp me on {phone}. Reply STOP to opt out."),
+    "form_reminder_direct": ("Form reminder with link (with advisor's number)", "service",
+                             "Hello {name}, a gentle reminder from {sender} at Salon Shastra: your form is not complete "
+                             "yet. Your answers so far are saved - please continue here: {link} (valid till {expires}). "
+                             "Need help? Call or WhatsApp me on {phone}. Reply STOP to opt out."),
+    "callback_confirm_direct": ("Call-back confirmation (with advisor's number)", "service",
+                                "Hello {name}, this is {sender} from Salon Shastra. As requested, I will call you back "
+                                "on {when}. If you need me before that, call or WhatsApp me on {phone}. Reply STOP to "
+                                "opt out."),
+    "visit_reminder_direct": ("Visit / meeting reminder (with advisor's number)", "service",
+                              "Hello {name}, this is {sender} from Salon Shastra. A reminder of your visit on {when}. "
+                              "If anything changes, call or WhatsApp me on {phone}. Reply STOP to opt out."),
+    "next_steps_direct": ("Next steps (with advisor's number)", "service",
+                          "Hello {name}, this is {sender} from Salon Shastra. Thank you for your time today. I will "
+                          "follow up with the next steps as discussed. You can reach me directly on {phone}. Reply STOP "
+                          "to opt out."),
+    "docs_checklist_direct": ("Seller documents checklist (with advisor's number)", "service",
+                              "Hello {name}, this is {sender} from Salon Shastra. To verify your salon and move ahead, "
+                              "please keep these ready: rent agreement, last 6 months' sales summary and the equipment "
+                              "list. Questions? Call or WhatsApp me on {phone}. Reply STOP to opt out."),
+    "funds_proof_direct": ("Buyer proof-of-funds request (with advisor's number)", "service",
+                           "Hello {name}, this is {sender} from Salon Shastra. To show you serious options first, please "
+                           "keep proof of funds ready (bank statement or loan sanction letter). Questions? Call or "
+                           "WhatsApp me on {phone}. Reply STOP to opt out."),
+    "listing_live_direct": ("Listing is live (with advisor's number)", "service",
+                            "Hello {name}, this is {sender} from Salon Shastra. Your salon is now listed confidentially "
+                            "with us. We will speak to you before any detail is shared with a buyer. For anything, call "
+                            "or WhatsApp me on {phone}. Reply STOP to opt out."),
+    "shortlist_update_direct": ("Shortlist in progress (with advisor's number)", "service",
+                                "Hello {name}, this is {sender} from Salon Shastra. I am shortlisting salons in {area} "
+                                "within your budget and will send confidential summaries soon. For anything, call or "
+                                "WhatsApp me on {phone}. Reply STOP to opt out."),
     "franchise_invite": ("Franchise & partnership invite (marketing)", "marketing",
                          "Hello {name}, Salon Shastra is partnering with investors to open and run profitable salons in "
                          "{area}. We handle hiring, training and launch. Reply YES for a short call with our advisor. "
@@ -142,6 +177,10 @@ class MockWhatsAppProvider:
         return {"status": "provider_accepted", "provider_message_id": f"mock-{uuid.uuid4().hex[:16]}",
                 "detail": PROVIDER_LABEL}
 
+    def send_payload(self, to_phone: str, payload: dict, from_number_id: str | None = None) -> dict:
+        self.last_payload = payload          # tests look at what would have gone to Meta
+        return self.send(to_phone, json.dumps(payload)[:200])
+
     # backwards-compatible helper used by earlier milestones
     def send_template(self, to_phone: str, template_key: str, variables: dict) -> dict:
         if template_key not in TEMPLATES:
@@ -173,6 +212,17 @@ class MetaCloudProvider:
         else:
             payload = {"messaging_product": "whatsapp", "to": to_phone.lstrip("+"), "type": "text",
                        "text": {"body": body}}
+        return self._post(payload, from_number_id)
+
+    def send_payload(self, to_phone: str, payload: dict, from_number_id: str | None = None) -> dict:
+        """Any message type inside the 24-hour window: interactive buttons / list, image, video, audio, document."""
+        return self._post({"messaging_product": "whatsapp", "recipient_type": "individual",
+                           "to": to_phone.lstrip("+"), **payload}, from_number_id)
+
+    def _post(self, payload: dict, from_number_id: str | None = None) -> dict:
+        import socket
+        import urllib.error
+        import urllib.request
         req = urllib.request.Request(
             f"https://graph.facebook.com/{GRAPH_VERSION}/{from_number_id or self.phone_number_id}/messages",
             data=json.dumps(payload).encode(), method="POST",

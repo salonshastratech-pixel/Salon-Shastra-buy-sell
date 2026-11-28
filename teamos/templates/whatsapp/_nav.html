@@ -1,0 +1,11 @@
+{# Tools & admin → WhatsApp: one tab bar across every WhatsApp page #}
+{% set _ep = request.endpoint %}
+<nav class="tabs wa-tabs" aria-label="WhatsApp">
+  {% if can('settings.manage') %}<a href="{{ url_for('admin.whatsapp') }}" class="{{ 'on' if _ep == 'admin.whatsapp' }}">📊 Overview &amp; settings</a>
+  <a href="{{ url_for('wa_flows.index') }}" class="{{ 'on' if _ep in ('wa_flows.index', 'wa_flows.edit') }}">💬 Reply flows</a>
+  <a href="{{ url_for('wa_flows.media') }}" class="{{ 'on' if _ep == 'wa_flows.media' }}">🖼️ Media</a>
+  <a href="{{ url_for('admin.templates') }}" class="{{ 'on' if _ep == 'admin.templates' }}">📝 Templates</a>{% endif %}
+  <a href="{{ url_for('inbox.batches') }}" class="{{ 'on' if _ep in ('inbox.batches', 'inbox.batch') }}">📣 Bulk messages</a>
+  <a href="{{ url_for('inbox.index') }}">📥 Conversations</a>
+  {% if can('users.manage') %}<a href="{{ url_for('workflow.automations') }}#wa">⚙️ Automations</a>{% endif %}
+</nav>
