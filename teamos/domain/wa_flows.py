@@ -73,7 +73,7 @@ DEFAULT_STEPS = [
       ("Talk to my advisor", "callback", "")]),
     ("academy_menu", "academy", "Academy menu", "Hello {name}! 🎓 *Salon Shastra Academy* trains you in hairdressing, "
      "barbering, colour, skin and nails — with hands-on practice and placement support.\n\nWhat would you like?",
-     "buttons", None, [("Course details", "step", "academy_courses"), ("Apply now", "form", ""),
+     "buttons", None, [("Course details", "step", "academy_courses"), ("Quick details", "step", "academy_q_course"),
                        ("Talk to a counsellor", "callback", "")]),
     ("academy_courses", "academy", "Academy courses", "Our courses:\n• Hairdressing (cutting & styling)\n• Men's "
      "barbering & grooming\n• Hair colour & chemical treatments\n• Skin & beauty\n• Nail art\n\nBatches every month, "
@@ -101,6 +101,10 @@ DEFAULT_STEPS = [
      "salon manager)", "none", None, []),
     ("job_q_exp", "job", "Q: experience", "How many years of experience do you have, and which area do you live in?",
      "none", None, []),
+    ("academy_q_course", "academy", "Q: course", "Which course interests you? (e.g. hairdressing, makeup, "
+     "barbering, skin, nails)", "none", None, []),
+    ("academy_q_when", "academy", "Q: academy timeline", "When would you like to join? (this month / next month / "
+     "just exploring)", "none", None, []),
     ("details_thanks", "general", "Thanks for the details", "Thank you, {name}! ✅ *{advisor}* now has your details "
      "and will call you soon. For anything, call or WhatsApp {phone}.", "buttons", None,
      [("Talk to my advisor", "callback", ""), ("Main menu", "step", "menu")]),
@@ -120,8 +124,10 @@ QUESTIONS = {"seller_q_salon": ("salon_name", "seller_q_area"), "seller_q_area":
              "seller_q_price": ("asking_price", "seller_q_when"), "seller_q_when": ("timeline", "details_thanks"),
              "buyer_q_city": ("city", "buyer_q_area"), "buyer_q_area": ("area", "buyer_q_budget"),
              "buyer_q_budget": ("budget", "buyer_q_when"), "buyer_q_when": ("timeline", "details_thanks"),
-             "job_q_role": ("job_role", "job_q_exp"), "job_q_exp": ("experience", "details_thanks")}
+             "job_q_role": ("job_role", "job_q_exp"), "job_q_exp": ("experience", "details_thanks"),
+             "academy_q_course": ("course", "academy_q_when"), "academy_q_when": ("timeline", "details_thanks")}
 SAVE_FIELDS = {"name": "Name", "city": "City", "area": "Area / locality", "salon_name": "Salon name",
+               "course": "Course wanted",
                "asking_price": "Expected price", "budget": "Budget", "timeline": "Timeline", "job_role": "Role wanted",
                "experience": "Experience", "note": "Other details"}
 PLACEHOLDERS = {"", "whatsapp enquiry", "salon name not given", "city not given", "area not given"}
@@ -445,7 +451,8 @@ def after_hours(at=None) -> bool:
     return not (WORK_HOURS[0] <= h < WORK_HOURS[1])
 
 
-def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile_name: str | None = None) -> str:
+def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile_name: str | None = None,
+               referral: dict | None = None) -> str:
     """Decide and send the automatic reply. Returns what happened (for logs and tests)."""
     if not enabled(db):
         return "off"
@@ -463,8 +470,20 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
     if reply_id and reply_id.startswith("f:"):
         return _on_option(db, conv, reply_id, profile_name)
     asked = _open_question(db, conv)
-    if asked and word not in MENU_WORDS and word not in NOT_INTERESTED:
+    if asked and word not in MENU_WORDS and word not in NOT_INTERESTED and not _chatter(text):
         return save_answer(db, conv, asked, text, profile_name)
+    if referral and not opp and not inq:
+        from . import wa_intents as WI
+        kind = WI.ad_category(db, referral)
+        if kind:                    # came from an ad for this vertical: they see its options at once
+            create_for_category(db, conv, kind, profile_name, from_ad=WI.ad_label(referral))
+            send_step(db, db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],)), CATEGORY_MENU[kind],
+                      profile_name, force=True)
+            return "ad:" + kind
+    if word not in MENU_WORDS | NOT_INTERESTED | INTERESTED and len(word) > 2:
+        understood = _understand(db, conv, text, opp, inq, profile_name)
+        if understood:
+            return understood
     if not opp and not inq:
         return "start" if send_step(db, conv, "start", profile_name) else "start already sent"
     category = opp["kind"] if opp else inq["kind"]
@@ -487,6 +506,15 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
     return "left for the team"
 
 
+GREETINGS = ("hi", "hii", "hello", "hey", "helo", "namaste", "good morning", "good evening", "anyone", "sir", "madam")
+
+
+def _chatter(text: str) -> bool:
+    """A greeting or a question is not an answer to the question we asked ("Hello?? anyone", "price?")."""
+    t = (text or "").strip().lower()
+    return t.endswith("?") or t.startswith(GREETINGS) or t.rstrip(".! ") in INTERESTED
+
+
 def _open_question(db, conv) -> dict | None:
     """The question this person was just asked (within 24 hours), if any."""
     if not conv.get("flow_step") or (conv.get("flow_at") or "") < to_iso(now_utc() - timedelta(hours=24)):
@@ -502,9 +530,16 @@ def save_answer(db, conv, st: dict, text: str, profile_name=None) -> str:
     field = st["save_to"]
     skipped = answer.lower().rstrip(".! ") in SKIP_WORDS
     if not skipped and answer:
+        from . import wa_fields as WFD
         label = SAVE_FIELDS.get(field, field)
-        _note(db, opp, inq, f"WhatsApp answer — {label}: {answer}")
-        _fill_field(db, opp, inq, field, answer)
+        owner = _advisor(db, opp, inq)
+        try:
+            saved = WFD.save(db, opp, inq, field, answer, owner)
+        except Exception:  # noqa: BLE001 — a field problem never stops the conversation; the note still keeps it
+            log.exception("saving a WhatsApp answer failed")
+            saved = []
+        _note(db, opp, inq, f"WhatsApp answer — {label}: {answer}"
+              + (f" → saved to {', '.join(saved)}" if saved else " (kept as a note)"))
     nxt = st.get("next_key")
     if nxt == "menu" or not nxt:
         nxt = CATEGORY_MENU.get((opp or {}).get("kind") or (inq or {}).get("kind"), "") if nxt == "menu" else None
@@ -522,44 +557,28 @@ def save_answer(db, conv, st: dict, text: str, profile_name=None) -> str:
     return "skipped" if skipped else "answer saved"
 
 
-def _fill_field(db, opp, inq, field, answer) -> None:
-    """Put the answer into the record's own field where that field is still empty (never overwrite real data)."""
-    def empty(v):
-        return (str(v or "").strip().lower()) in PLACEHOLDERS
-    now = now_iso()
-    if opp:
-        c = db.one("SELECT * FROM contacts WHERE id = ?", (opp["contact_id"],))
-        biz = db.one("SELECT * FROM salon_businesses WHERE id = ?", (opp["business_id"],)) if opp.get("business_id") else None
-        if field == "name" and empty(c["full_name"]):
-            db.update("contacts", c["id"], {"full_name": answer[:120], "updated_at": now})
-        elif field == "salon_name" and biz and empty(biz.get("name")):
-            db.update("salon_businesses", biz["id"], {"name": answer[:120]})
-        elif field == "city":
-            if biz and empty(biz.get("city")):
-                db.update("salon_businesses", biz["id"], {"city": answer[:80]})
-            if empty(c.get("city")):
-                db.update("contacts", c["id"], {"city": answer[:80], "updated_at": now})
-        elif field == "area":
-            if biz and empty(biz.get("locality")):
-                area, _sep, city = answer.partition(",")
-                upd = {"locality": area.strip()[:80]}
-                if city.strip() and empty(biz.get("city")):
-                    upd["city"] = city.strip()[:80]
-                db.update("salon_businesses", biz["id"], upd)
-            if empty(c.get("locality")):
-                db.update("contacts", c["id"], {"locality": answer.split(",")[0].strip()[:80], "updated_at": now})
-    elif inq:
-        upd = {}
-        if field == "name" and empty(inq["full_name"]):
-            upd["full_name"] = answer[:120]
-        elif field == "city" and empty(inq.get("city")):
-            upd["city"] = answer[:80]
-        elif field == "area" and empty(inq.get("locality")):
-            upd["locality"] = answer.split(",")[0].strip()[:80]
-        label = SAVE_FIELDS.get(field, field)
-        upd["notes"] = ((inq.get("notes") or "") + f"\n{label}: {answer}").strip()[:3000]
-        upd["updated_at"] = now
-        db.update("inquiries", inq["id"], upd)
+def _understand(db, conv, text: str, opp, inq, profile_name) -> str | None:
+    """Free smart replies: match the message to an intent (sample sentences) and act on it."""
+    from . import wa_intents as WI
+    it, score, _sample = WI.match(db, text)
+    WI.log(db, conv["id"], text, it, score)
+    if not it:
+        return None
+    if not opp and not inq:
+        if not it["category"]:                # e.g. "more info" / "call me" from a stranger: their category first
+            send_step(db, conv, "start", profile_name, force=True)
+            return "understood:" + it["key"] + ":start"
+        create_for_category(db, conv, it["category"], profile_name)
+        conv = db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],))
+        opp, inq = _contact_bits(db, conv)
+    _note(db, opp, inq, f"WhatsApp — understood as “{it['name']}”: “{(text or '').strip()[:160]}”")
+    action, target = it["action"], it.get("target") or ""
+    if action == "category":
+        kind = (opp or {}).get("kind") or (inq or {}).get("kind") or target
+        send_step(db, conv, CATEGORY_MENU.get(kind, "start"), profile_name, force=True)
+    else:
+        do_action(db, conv, action, target, it["name"], profile_name)
+    return "understood:" + it["key"]
 
 
 def _on_option(db, conv, reply_id: str, profile_name) -> str:
@@ -569,7 +588,13 @@ def _on_option(db, conv, reply_id: str, profile_name) -> str:
         opt = st["opts"][int(idx)]
     except (ValueError, IndexError, TypeError, KeyError):
         return "unknown option"
-    action, target = opt["action"], opt.get("target") or ""
+    do_action(db, conv, opt["action"], opt.get("target") or "", opt["label"], profile_name)
+    opp, inq = _contact_bits(db, conv)
+    _note(db, opp, inq, f"Tapped “{opt['label']}” on WhatsApp")
+    return opt["action"]
+
+
+def do_action(db, conv, action: str, target: str, label: str, profile_name=None) -> None:
     opp, inq = _contact_bits(db, conv)
     if action == "step":
         if target == "menu":
@@ -588,9 +613,7 @@ def _on_option(db, conv, reply_id: str, profile_name) -> str:
     elif action == "advisor":
         send_step(db, conv, "advisor", profile_name, force=True)
     elif action == "url":
-        _text(db, conv, f"{opt['label']}: {target}", opp)
-    _note(db, opp, inq, f"Tapped “{opt['label']}” on WhatsApp")
-    return action
+        _text(db, conv, f"{label}: {target}", opp)
 
 
 def _text(db, conv, body: str, opp=None) -> None:
@@ -675,7 +698,7 @@ def _send_deck(db, conv, opp, profile_name) -> None:
         OF.mark_sent(db, who, opp)
 
 
-def create_for_category(db, conv, kind: str, profile_name: str | None) -> None:
+def create_for_category(db, conv, kind: str, profile_name: str | None, from_ad: str | None = None) -> None:
     """The person chose a category in the first message: make the lead / inquiry (once) in the right place."""
     from . import wa_leads
     opp, inq = _contact_bits(db, conv)
@@ -683,8 +706,9 @@ def create_for_category(db, conv, kind: str, profile_name: str | None) -> None:
         return
     if kind in ("seller", "buyer"):
         wa_leads.create_from_chat(db, conv["phone"], kind, profile_name, conv["id"],
-                                  "WhatsApp chat — chose “" + {"seller": "I own a salon",
-                                                               "buyer": "I want to invest / own a salon"}[kind] + "”")
+                                  ("Click-to-WhatsApp ad: " + from_ad) if from_ad else
+                                  ("WhatsApp chat — chose “" + {"seller": "I own a salon",
+                                                                "buyer": "I want to invest / own a salon"}[kind] + "”"))
         return
     from . import inquiries as Q
     from .progress import round_robin
@@ -694,8 +718,10 @@ def create_for_category(db, conv, kind: str, profile_name: str | None) -> None:
         return
     try:
         iid = Q.create(db, admin, kind, {"full_name": (profile_name or "WhatsApp enquiry").strip()[:80] or "WhatsApp enquiry",
-                                   "phone": conv["phone"][-10:], "source": "whatsapp", "owner_id": str(owner),
-                                   "follow_up_due": "", "notes": "Chose this on WhatsApp", "allow_duplicate": ""})
+                                   "phone": conv["phone"][-10:], "source": "meta_ad" if from_ad else "whatsapp",
+                                   "owner_id": str(owner), "follow_up_due": "",
+                                   "notes": ("From the ad: " + from_ad) if from_ad else "Chose this on WhatsApp",
+                                   "allow_duplicate": ""})
     except ValidationError:
         log.info("inquiry from WhatsApp not created (duplicate or invalid)")
         return
@@ -704,3 +730,87 @@ def create_for_category(db, conv, kind: str, profile_name: str | None) -> None:
                   entity_id=iid)
     if conv.get("id"):
         db.execute("UPDATE conversations SET assigned_to = COALESCE(assigned_to, ?) WHERE id = ?", (owner, conv["id"]))
+
+
+# -- triggers: nobody is left halfway --------------------------------------------------------------
+TOPIC = {"seller": "selling your salon or bringing in a partner", "buyer": "owning a salon with us",
+         "academy": "our academy courses", "job": "salon jobs"}
+DONE_STEPS = {"details_thanks", "callback_booked", "advisor", "not_interested", "after_hours"}
+NUDGE_AFTER_H, FOLLOWUP_AFTER_H, GIVE_UP_AFTER_H = 2, 23, 72
+
+
+def followups(db, config=None) -> str:
+    """Every 15 minutes in the daytime, for people who stopped in the middle of a flow:
+    * 2+ hours since their last message (still inside WhatsApp's 24-hour window): one free nudge repeating the step;
+    * 23-72 hours (window closed): one approved template from their advisor, with the advisor's number.
+    Never more than one of each per conversation, never after STOP / do-not-contact, never in quiet hours."""
+    from . import automations as A
+    if A.quiet_now(db, config):
+        return "quiet hours"
+    now = now_utc()
+    nudged = followed = 0
+    rows = db.all("SELECT * FROM conversations WHERE flow_step IS NOT NULL AND last_inbound_at IS NOT NULL AND "
+                  "last_inbound_at >= ? AND last_inbound_at <= ?",
+                  (to_iso(now - timedelta(hours=GIVE_UP_AFTER_H)), to_iso(now - timedelta(hours=NUDGE_AFTER_H))))
+    for conv in rows:
+        if conv["flow_step"] in DONE_STEPS:
+            continue
+        opp, inq = _contact_bits(db, conv)
+        cid = conv.get("contact_id") or (opp or {}).get("contact_id")
+        if not (opp or inq):
+            continue
+        if cid and (I.opted_out(db, cid) or db.scalar("SELECT do_not_contact FROM contacts WHERE id = ?", (cid,))):
+            continue
+        def sent_since(keys):
+            return db.scalar("SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND direction = 'out' AND "
+                             "template_key IN (" + ",".join("?" * len(keys)) + ") AND created_at >= ?",
+                             (conv["id"], *keys, conv["last_inbound_at"]))
+        hours = (now - _parse(conv["last_inbound_at"])).total_seconds() / 3600
+        if hours < FOLLOWUP_AFTER_H:
+            if sent_since(["flow:nudge"]):
+                continue
+            _text(db, conv, "Just checking in 🙂 — whenever you're ready:", opp)
+            db.execute("UPDATE messages SET template_key = 'flow:nudge' WHERE id = (SELECT MAX(id) FROM messages "
+                       "WHERE conversation_id = ?)", (conv["id"],))
+            send_step(db, conv, conv["flow_step"], force=True)
+            nudged += 1
+        elif not sent_since(["enquiry_followup_direct", "details_pending_direct"]) and \
+                _template_followup(db, conv, opp, inq):
+            followed += 1
+    return f"{nudged} nudged, {followed} followed up with a template"
+
+
+def _parse(iso):
+    from datetime import datetime
+    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
+def _template_followup(db, conv, opp, inq) -> bool:
+    """Outside the 24-hour window: the approved follow-up template, from the advisor, with their number."""
+    from . import broadcast as BC
+    from . import wa_auto as W
+    kind = (opp or {}).get("kind") or (inq or {}).get("kind")
+    who = _advisor(db, opp, inq)
+    if not who:
+        return False
+    if opp:
+        target = W._opp(db, opp["id"])
+    else:
+        cid = BC.contact_for(db, inq["phone_normalized"], inq["full_name"], who, inq.get("city"))
+        BC.grant(db, cid, "service_contact", f"inquiry:{inq['kind']}:whatsapp", who, "They wrote to us on WhatsApp")
+        target = {"id": None, "contact_id": cid, "contact_name": inq["full_name"]}
+    shared = db.scalar("SELECT COUNT(*) FROM activities WHERE entity_type = ? AND entity_id = ? AND body LIKE "
+                       "'WhatsApp answer —%'", ("opportunity" if opp else "inquiry", (opp or inq)["id"]))
+    key = "details_pending" if shared else "enquiry_followup"
+    keys = [f"{key}_direct"]
+    v = {**W.variables_for(db, who, target), "topic": TOPIC.get(kind, "Salon Shastra")}
+    t = W.pick(db, keys, v)
+    if not t:
+        return False
+    try:
+        I.send(db, who, contact_id=target["contact_id"], opportunity_id=target.get("id"), template_key=t["key"],
+               variables=v, system=True)
+    except ValidationError:
+        return False
+    _note(db, opp, inq, f"No reply on WhatsApp for a day — follow-up sent: “{t['name']}”")
+    return True

@@ -588,7 +588,7 @@ def process_event(db, ev: dict) -> None:
                     from . import wa_flows
                     with db:
                         wa_flows.on_inbound(db, msg["conversation_id"], text, reply.get("id"),
-                                            body.get("_profile_name"))
+                                            body.get("_profile_name"), referral=body.get("referral"))
                 except Exception:  # noqa: BLE001 — an auto-reply problem never loses the customer's message
                     import logging
                     logging.getLogger("teamos.wa_flows").exception("flow reply failed")

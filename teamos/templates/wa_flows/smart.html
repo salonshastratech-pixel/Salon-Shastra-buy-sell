@@ -1,0 +1,63 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}Smart replies · WhatsApp{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Smart replies</h1><div class="sub">TeamOS understands what a prospect means from what they type — with spelling mistakes, extra words, or Hindi / Telugu in English letters — using the sample sentences below (like the utterances in your Meta ads). Free: no AI service, nothing leaves TeamOS.</div></div></div>
+{% include "whatsapp/_nav.html" %}
+
+<div class="split">
+  <form method="post" class="card" id="try">{{ csrf() }}<input type="hidden" name="action" value="try">
+    <h2>Try a message</h2>
+    <div class="inline"><input name="text" value="{{ tried.text if tried else '' }}" placeholder="e.g. naa parlour ammali, best price?" aria-label="Message to try" style="flex:1"><button class="btn primary">Understand</button></div>
+    {% if tried %}
+      {% if tried.intent %}<p class="flash ok small">Understood as <strong>{{ tried.intent.name }}</strong> ({{ (tried.score * 100)|round|int }}% like “{{ tried.sample }}”) → {{ ACTIONS[tried.intent.action] }}{% if tried.intent.category %}; a new number becomes a {{ CATEGORIES[tried.intent.category] }} lead{% endif %}.</p>
+      {% else %}<p class="flash warn small">Not understood (best match {{ (tried.score * 100)|round|int }}%, needs {{ (threshold * 100)|int }}%). It would wait for the team — add a sample sentence to teach it.</p>{% endif %}
+    {% endif %}
+  </form>
+  <div class="card"><h2>How it is doing</h2>
+    {% if stats.total %}<p><strong>{{ stats.rate }}%</strong> of {{ stats.total }} typed messages understood.</p>
+    <p class="small muted">{% for k, n in stats.by.items() %}{{ k|replace('_', ' ') }}: {{ n }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+    {% else %}<p class="small muted">No typed messages yet. Buttons and menus are handled by the reply flows; this understands what people type themselves.</p>{% endif %}
+    <p class="small muted">Order: answers to a question → hi / menu / yes / not interested → <strong>smart replies</strong> → their menu on a first message → after-hours → the team.</p>
+  </div>
+</div>
+
+<div class="card" id="ads"><h2>Ads → vertical</h2>
+  <p class="small">When someone taps a <strong>Click-to-WhatsApp ad</strong>, Meta tells us which ad it was. Their first message — usually “I want to know more information about it” — then gets <strong>that vertical's options</strong> straight away, and the lead is made in the right place (salon owner, investor, academy or job). TeamOS reads the ad's headline itself; add a rule here for any ad it gets wrong (paste the ad id, or a word or phrase from the ad).</p>
+  {% if routes %}<div class="table-wrap"><table class="small">{% for r in routes %}<tr><td>“{{ r.pattern }}”</td><td>→ {{ CATEGORIES[r.category] }}</td>
+    <td><form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="ad_remove"><input type="hidden" name="route_id" value="{{ r.id }}"><button class="btn sm">Remove</button></form></td></tr>{% endfor %}</table></div>{% endif %}
+  <form method="post" class="inline wa-actions">{{ csrf() }}<input type="hidden" name="action" value="ad_add">
+    <input name="pattern" placeholder="Ad id, or e.g. “franchise”, “sell your salon”" aria-label="Ad id or words" required>
+    <select name="category" aria-label="Vertical">{% for k, l in CATEGORIES.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+    <button class="btn sm primary">Add rule</button></form>
+</div>
+
+{% if unmatched %}
+<div class="card" id="unmatched"><h2>Messages it did not understand</h2>
+  <p class="small muted">Teach it: pick what the person wanted, and the message becomes a sample sentence.</p>
+  <div class="table-wrap"><table class="small">
+  {% for u in unmatched %}<tr><td>“{{ u.text }}”<div class="muted">{{ u.created_at|rel }}</div></td>
+    <td><form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="teach"><input type="hidden" name="log_id" value="{{ u.id }}">
+      <select name="intent_id" aria-label="What they wanted">{% for it in items %}<option value="{{ it.id }}">{{ it.name }}</option>{% endfor %}</select><button class="btn sm">Teach</button></form></td></tr>{% endfor %}
+  </table></div></div>
+{% endif %}
+
+{% macro intent_form(it) %}
+<form method="post" class="card" id="intent-{{ it.id if it else 'new' }}">{{ csrf() }}<input type="hidden" name="intent_id" value="{{ it.id if it else '' }}">
+  <div class="form-grid">
+    <div class="field"><label>What the prospect wants</label><input name="name" value="{{ it.name if it else '' }}" maxlength="120" required></div>
+    <div class="field"><label>On / off</label><select name="is_active"><option value="1">On</option><option value="0" {{ 'selected' if it and not it.is_active }}>Off</option></select></div>
+    <div class="field full"><label>Sample sentences <span class="small muted">— one per line; the way people really write</span></label>
+      <textarea name="utterances" rows="6" required>{{ it.samples|join('\n') if it else '' }}</textarea></div>
+    <div class="field"><label>Then TeamOS</label><select name="action">{% for k, l in ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if it and it.action == k }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Target <span class="small muted">(a step, or an https:// link)</span></label>
+      <select name="target"><option value="">—</option><option value="menu" {{ 'selected' if it and it.target == 'menu' }}>Their own menu</option>{% for x in steps %}<option value="{{ x.key }}" {{ 'selected' if it and it.target == x.key }}>{{ x.title }}</option>{% endfor %}{% if it and it.target and it.target.startswith('https://') %}<option value="{{ it.target }}" selected>{{ it.target }}</option>{% endif %}</select></div>
+    <div class="field"><label>A new number becomes</label><select name="category"><option value="">— (ask their category first)</option>{% for k, l in CATEGORIES.items() %}<option value="{{ k }}" {{ 'selected' if it and it.category == k }}>{{ l }} lead</option>{% endfor %}</select></div>
+  </div>
+  <button class="btn {{ 'primary' if not it }}">{{ 'Save' if it else 'Add this intent' }}</button>
+</form>
+{% endmacro %}
+
+<h2 class="section-h">What prospects ask for</h2>
+{% for it in items %}{{ intent_form(it) }}{% endfor %}
+<details class="disclose card"><summary><strong>＋ Add another intent</strong></summary>{{ intent_form(none) }}</details>
+{% endblock %}

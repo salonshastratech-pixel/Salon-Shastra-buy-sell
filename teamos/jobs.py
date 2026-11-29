@@ -57,7 +57,7 @@ def schedule_periodic(db) -> None:
     enqueue(db, "lead_time_backfill", dedupe_key="lead_time_backfill:v1")  # once
     enqueue(db, "wa_nudges", dedupe_key="wa_nudges:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
     enqueue(db, "wa_standing", dedupe_key="wa_standing:" + n.strftime("%Y%m%d") + str(n.hour // 6))  # 4 a day
-    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v4")
+    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v5")
     enqueue(db, "wa_templates_check", dedupe_key="wa_templates_check:" + n.strftime("%Y%m%d%H"))  # hourly  # once: new templates go to Meta
     enqueue(db, "batch_resume", dedupe_key="batch_resume:" + ten.strftime("%Y%m%d%H%M"))  # every 10 min
 
@@ -125,7 +125,12 @@ def wa_nudges(db, payload) -> str:
     from .domain import wa_auto as W
     if not W.enabled(db, W.NUDGES):
         return "off"
-    return W.nudges(db, current_app.config if has_app_context() else None)
+    cfg = current_app.config if has_app_context() else None
+    out = W.nudges(db, cfg)
+    from .domain import wa_flows as WF
+    if WF.enabled(db):
+        out += "; " + WF.followups(db, cfg)
+    return out
 
 
 @handler("wa_standing")

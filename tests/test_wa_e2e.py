@@ -166,7 +166,7 @@ def test_job_seeker_answers_go_on_the_inquiry(wa, db):
     raj.say("Men's barber")
     assert raj.say("5 years, Ameerpet")["template_key"] == "flow:details_thanks"
     inq = db.one("SELECT * FROM inquiries WHERE phone_normalized = '+919300550004'")
-    assert inq["kind"] == "job" and "Role wanted: Men's barber" in inq["notes"] and "Experience: 5 years" in inq["notes"]
+    assert inq["kind"] == "job" and inq["interest"] == "Men's barber" and inq["experience"].startswith("5 years")
 
 
 def test_stop_in_the_middle_of_a_flow_stops_everything(wa, db):

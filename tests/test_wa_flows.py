@@ -91,8 +91,10 @@ def test_not_interested_and_opted_out_and_unknown_text(flows, db):
     assert _out(db, "919300440003")[-1]["template_key"] == "flow:not_interested"
     assert db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_id = ? AND title LIKE 'Said “not interested”%'", (bid,)) == 1
     n = len(_out(db, "919300440003"))
-    _hook(flows, db, _msg("919300440003", "w7", "What is the price for Kondapur?"))
-    assert len(_out(db, "919300440003")) == n                    # a real question waits for the team
+    _hook(flows, db, _msg("919300440003", "w7", "Thanks, will discuss with my wife and let you know"))
+    assert len(_out(db, "919300440003")) == n                    # not understood: waits for the team
+    _hook(flows, db, _msg("919300440003", "w7b", "What is the price for Kondapur?"))
+    assert _out(db, "919300440003")[-1]["template_key"] == "flow:advisor"     # price: their advisor's number
     _hook(flows, db, _msg("919300440003", "w8", "STOP"))
     _hook(flows, db, _msg("919300440003", "w9", "menu"))
     assert all(not m["template_key"].startswith("flow:buyer_menu") for m in _out(db, "919300440003"))
@@ -104,7 +106,7 @@ def test_academy_choice_creates_an_inquiry_and_form_link(flows, db):
     inq = db.one("SELECT * FROM inquiries WHERE phone_normalized = ?", ("+919300440004",))
     assert inq and inq["kind"] == "academy" and inq["full_name"] == "Priya"
     assert db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = 'inquiry' AND entity_id = ?", (inq["id"],)) == 1
-    _hook(flows, db, _msg("919300440004", "a3", reply={"id": "f:academy_menu:1", "title": "Apply now"}))
+    _hook(flows, db, _msg("919300440004", "a3", reply={"id": "f:academy_courses:0", "title": "Apply now"}))
     assert "/f/academy" in _out(db, "919300440004")[-1]["body"]
 
 

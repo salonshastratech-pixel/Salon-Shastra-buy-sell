@@ -87,6 +87,43 @@ def media():
     return render_template("wa_flows/media.html", media=WF.media_list(db), LIMITS=WF.LIMITS)
 
 
+@bp.route("/smart", methods=["GET", "POST"])
+@require("settings.manage")
+def smart():
+    """Free smart replies: sample sentences per intent, a tester, and the messages it did not understand."""
+    from ..domain import wa_intents as WI
+    db = get_db()
+    WI.ensure(db)
+    tried = None
+    if request.method == "POST":
+        f = request.form
+        try:
+            if f.get("action") == "try":
+                it, score, sample = WI.match(db, f.get("text") or "")
+                tried = {"text": f.get("text") or "", "intent": it, "score": score, "sample": sample}
+            elif f.get("action") == "ad_add":
+                WI.add_ad_route(db, g.user, f.get("pattern"), f.get("category"))
+                flash("Saved — prospects from that ad see that vertical's options straight away.", "ok")
+                return redirect(url_for("wa_flows.smart") + "#ads")
+            elif f.get("action") == "ad_remove":
+                WI.remove_ad_route(db, g.user, int(f.get("route_id") or 0))
+                return redirect(url_for("wa_flows.smart") + "#ads")
+            elif f.get("action") == "teach":
+                WI.teach(db, g.user, int(f.get("log_id") or 0), int(f.get("intent_id") or 0))
+                flash("Learned — messages like this are understood from now on.", "ok")
+                return redirect(url_for("wa_flows.smart") + "#unmatched")
+            else:
+                iid = WI.save(db, g.user, int(f["intent_id"]) if (f.get("intent_id") or "").isdigit() else None, f)
+                flash("Saved.", "ok")
+                return redirect(url_for("wa_flows.smart") + f"#intent-{iid}")
+        except ValidationError as e:
+            flash(_msg(e), "error")
+    return render_template("wa_flows/smart.html", items=WI.intents(db, active_only=False), ACTIONS=WF.ACTIONS,
+                           CATEGORIES={"seller": "Salon owner", "buyer": "Investor / buyer", "academy": "Academy",
+                                       "job": "Job seeker"}, steps=WF.steps(db), unmatched=WI.unmatched(db),
+                           stats=WI.stats(db), tried=tried, threshold=WI.THRESHOLD, routes=WI.ad_routes(db))
+
+
 @media_bp.route("/wa/m/<path:name>")
 def public_media(name):
     """The file Meta downloads when it delivers a flow message (and the admin's preview). Unguessable address."""

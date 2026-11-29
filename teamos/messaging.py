@@ -131,6 +131,14 @@ TEMPLATES = {
                                 "Hello {name}, this is {sender} from Salon Shastra. I am shortlisting salons in {area} "
                                 "within your budget and will send confidential summaries soon. For anything, call or "
                                 "WhatsApp me on {phone}. Reply STOP to opt out."),
+    "enquiry_followup_direct": ("Follow-up on a WhatsApp enquiry (with advisor's number)", "service",
+                                "Hello {name}, this is {sender} from Salon Shastra. You asked us about {topic} on "
+                                "WhatsApp. Shall we continue? Reply here, or call me directly on {phone}. Reply STOP "
+                                "to opt out."),
+    "details_pending_direct": ("Details half-shared (with advisor's number)", "service",
+                               "Hello {name}, this is {sender} from Salon Shastra. Thank you for the details you "
+                               "shared about {topic}. A few more will help me guide you well. Reply here to continue, "
+                               "or call me on {phone}. Reply STOP to opt out."),
     "franchise_invite": ("Franchise & partnership invite (marketing)", "marketing",
                          "Hello {name}, Salon Shastra is partnering with investors to open and run profitable salons in "
                          "{area}. We handle hiring, training and launch. Reply YES for a short call with our advisor. "

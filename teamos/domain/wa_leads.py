@@ -46,7 +46,11 @@ def on_inbound(db, phone: str, text: str, referral: dict | None, profile_name: s
     if SI.judge_row((text or "").lower()) and "job" in (SI.judge_row((text or "").lower()) or "").lower():
         return None                                   # someone asking for a job, not a lead
     words = " ".join([headline, ref.get("body") or "", text or ""])
-    kind = "seller" if SELLER_WORDS.search(words) else "buyer"
+    from .wa_intents import ad_category
+    kind = ad_category(db, ref) if ref else None
+    if kind in ("academy", "job"):
+        return None                       # an academy / job ad: the reply flow makes the inquiry
+    kind = kind or ("seller" if SELLER_WORDS.search(words) else "buyer")
     detail = ("Click-to-WhatsApp ad" + (f": {headline}" if headline else "")) if from_ad else "New WhatsApp chat"
     res = create_from_chat(db, phone, kind, profile_name, conv_id, detail, at)
     if res and res.get("created"):
