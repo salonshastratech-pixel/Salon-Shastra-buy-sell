@@ -51,7 +51,8 @@ DEFAULT_INTENTS = [
      ["sell my salon", "want to sell my salon", "put my salon for sale", "sell my beauty parlour", "close my salon",
       "need a partner for my salon", "investor for my salon", "my salon is running in loss", "salon bechna hai",
       "partner chahiye salon ke liye", "naa salon ammali", "how much is my salon worth", "valuation of my salon",
-      "exit from my salon business"]),
+      "exit from my salon business", "salon owner", "i am a salon owner", "owner of a salon", "i have a salon",
+      "my own salon"]),
     ("franchise", "Asks about franchise / partnership models", "buyer", "deck", "",
      ["franchise details", "salon franchise", "franchise cost", "how to take your franchise", "partnership model",
       "send franchise brochure", "franchise investment and returns", "become a franchise partner"]),
@@ -59,13 +60,16 @@ DEFAULT_INTENTS = [
      ["want to invest in a salon", "open a new salon", "start a salon business", "buy a running salon",
       "salon business opportunity", "invest in beauty business", "salon kholna hai", "ready made salon for sale",
       "how much investment for salon", "own a salon", "returns on salon investment", "salon konali"]),
+    ("is_investor", "Says they are an investor / buyer", "buyer", "category", "buyer",
+     ["investor", "i am an investor", "salon investor", "buyer", "i want to buy", "business investor"]),
     ("academy", "Asks about academy courses", "academy", "category", "academy",
      ["course details", "hair course fees", "beautician course", "makeup course", "academy admission",
       "learn hairdressing", "nail art course", "training with certificate", "course duration and fees",
-      "barber training"]),
+      "barber training", "student", "i want to learn", "academy student"]),
     ("job", "Looking for a job in a salon", "job", "category", "job",
      ["job vacancy", "looking for a job", "any openings for stylist", "need work in salon", "hair stylist job",
-      "beautician job", "barber job", "salary for stylist", "salon manager job", "naukri chahiye"]),
+      "beautician job", "barber job", "salary for stylist", "salon manager job", "naukri chahiye",
+      "job seeker", "looking for work", "stylist"]),
     ("call_me", "Wants a call", None, "callback", "",
      ["call me", "please call me", "call me back", "can you call", "contact me", "talk to someone",
       "speak to your team", "give me a call", "phone me"]),
@@ -151,6 +155,7 @@ def log(db, conv_id, text: str, intent: dict | None, score: float) -> None:
 # -- admin ------------------------------------------------------------------------------------------
 def ensure(db) -> None:
     if db.scalar("SELECT COUNT(*) FROM wa_intents"):
+        _top_up(db)
         return
     now = now_iso()
     with db:
@@ -300,3 +305,27 @@ def remove_ad_route(db, actor, route_id: int) -> None:
         raise PermissionDenied("settings.manage")
     with db:
         db.execute("DELETE FROM wa_ad_routes WHERE id = ?", (route_id,))
+
+
+def _top_up(db) -> None:
+    """Built-in sample sentences added in an update reach intents that already exist (nothing is removed, an admin's
+    own sentences stay). Runs once per update."""
+    marker = "intents_topup_v3"
+    if db.scalar("SELECT key FROM automation_settings WHERE key = ?", (marker,)):
+        return
+    with db:
+        for key, _name, _cat, _act, _tgt, samples in DEFAULT_INTENTS:
+            r = db.one("SELECT id, utterances FROM wa_intents WHERE key = ?", (key,))
+            if not r:                         # a built-in intent added in this update
+                db.insert("wa_intents", {"key": key, "name": _name, "utterances": "\n".join(samples), "action": _act,
+                                         "target": _tgt or None, "category": _cat, "is_active": 1,
+                                         "position": (db.scalar("SELECT MAX(position) FROM wa_intents") or 0) + 1,
+                                         "updated_at": now_iso()})
+                continue
+            have = [u for u in (r["utterances"] or "").splitlines() if u.strip()]
+            low = {u.lower() for u in have}
+            add = [u for u in samples if u.lower() not in low]
+            if add:
+                db.update("wa_intents", r["id"], {"utterances": "\n".join(have + add), "updated_at": now_iso()})
+        db.insert("automation_settings", {"key": marker, "enabled": 0, "note": "built-in sample sentences added",
+                                          "updated_at": now_iso()})

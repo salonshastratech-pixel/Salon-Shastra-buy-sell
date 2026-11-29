@@ -26,7 +26,12 @@ from . import inbox as I
 from . import tasks as T
 from .errors import PermissionDenied, ValidationError
 
+import re
+
 log = logging.getLogger("teamos.wa_flows")
+AUTO_REPLY = re.compile(r"thanks? (you )?for (contacting|reaching|your message)|we(\'ve| have)? received your (message|enquiry|inquiry)|will (get back|contact you|be in touch|respond)|auto.?reply|automatic reply|automated (message|reply)|out of (the )?office|currently (unavailable|closed)|business hours|please wait for some time|this is an automated", re.I)
+MAX_AUTO_PER_HOUR = 12                # a loop with another business's bot is stopped here
+
 AUTOMATION = "wa_flows"
 FLOWS = {"start": "First message (unknown number)", "seller": "Salon owners", "buyer": "Investors / buyers",
          "academy": "Academy", "job": "Job seekers", "general": "Everyone"}
@@ -463,6 +468,16 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
     if word in I.OPT_OUT_WORDS | I.OPT_IN_WORDS | I.UPDATES_WORDS:
         return "handled elsewhere"
     opp, inq = _contact_bits(db, conv)
+    if not reply_id and AUTO_REPLY.search(text or ""):
+        _note(db, opp, inq, f"WhatsApp: an automatic reply from their side was ignored — “{(text or '')[:120]}”")
+        return "auto-reply ignored"             # another business's bot: never answer it (no bot-to-bot loops)
+    recent = db.scalar("SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND direction = 'out' AND "
+                       "template_key LIKE 'flow:%' AND created_at >= ?",
+                       (conv["id"], to_iso(now_utc() - timedelta(hours=1))))
+    if recent >= MAX_AUTO_PER_HOUR:
+        if opp or inq:
+            _task(db, opp, inq, "Check this WhatsApp chat — many automatic replies in an hour", "high", 30)
+        return "paused: too many automatic replies this hour"
     contact_id = conv.get("contact_id") or (opp or {}).get("contact_id")
     if contact_id and (I.opted_out(db, contact_id) or db.scalar("SELECT do_not_contact FROM contacts WHERE id = ?",
                                                                 (contact_id,))):
@@ -540,6 +555,9 @@ def save_answer(db, conv, st: dict, text: str, profile_name=None) -> str:
             saved = []
         _note(db, opp, inq, f"WhatsApp answer — {label}: {answer}"
               + (f" → saved to {', '.join(saved)}" if saved else " (kept as a note)"))
+        if not saved and field not in ("name", "note"):
+            _task(db, opp, inq, f"Review a WhatsApp answer — {label}: “{answer[:60]}” (the record already has a "
+                                f"value; update it if this is newer)", "normal", 24 * 60)
     nxt = st.get("next_key")
     if nxt == "menu" or not nxt:
         nxt = CATEGORY_MENU.get((opp or {}).get("kind") or (inq or {}).get("kind"), "") if nxt == "menu" else None

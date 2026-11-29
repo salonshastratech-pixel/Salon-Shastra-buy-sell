@@ -259,3 +259,53 @@ def test_no_follow_up_after_stop_or_when_finished(wa, db):
                                                   ("+" + n,))]
     assert "enquiry_followup_direct" not in keys(a) and "enquiry_followup_direct" not in keys(b)
     assert keys(c).count("enquiry_followup_direct") == 1           # inquiry: contact made, template from the advisor
+
+
+def test_another_business_auto_reply_is_never_answered(wa, db):
+    num = "919300770020"
+    out = send(wa, db, num, "Hi, thanks for contacting us. We've received your message please wait for some time . "
+                            "our team will be contact you.")
+    assert out == []                                                   # no reply, no call-back booked, no loop
+    assert db.scalar("SELECT COUNT(*) FROM tasks WHERE title LIKE 'Asked for a call on WhatsApp%'") == 0
+
+
+def test_runaway_conversation_is_paused_and_flagged(wa, db):
+    num = "919300770021"
+    send(wa, db, num, "i want to sell my salon", name="Loop")
+    for i in range(14):
+        send(wa, db, num, "menu")
+    n = db.scalar("SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.phone = ? "
+                  "AND m.direction = 'out' AND m.template_key LIKE 'flow:%'", ("+" + num,))
+    assert n <= WF.MAX_AUTO_PER_HOUR
+    assert db.scalar("SELECT COUNT(*) FROM tasks WHERE title LIKE 'Check this WhatsApp chat%'") == 1
+
+
+def test_short_answers_like_salon_owner_are_understood(wa, db):
+    assert send(wa, db, "919300770022", "🏢 Salon Owner", name="Owner")[-1]["template_key"] == "flow:seller_menu"
+    assert send(wa, db, "919300770023", "Investor", name="Inv")[-1]["template_key"] == "flow:buyer_menu"
+
+
+def test_an_answer_that_differs_from_the_record_becomes_a_review_task(wa, db):
+    admin = user(db, "admin@t.test")
+    bid = B.create_lead(db, admin, {"full_name": "Kiran", "phone": "9300770024", "city": "Hyderabad",
+                                    "source": "meta_lead", "consent_contact": "1", "all_in_max": "25L",
+                                    "owner_id": str(user(db, "buyer@t.test")["id"])})["opportunity_id"]
+    send(wa, db, "919300770024", "menu")
+    tap(wa, db, "919300770024", "buyer_menu", "Share requirements")
+    send(wa, db, "919300770024", "Hyderabad")
+    send(wa, db, "919300770024", "Madhapur")
+    send(wa, db, "919300770024", "50 lakhs")
+    assert B.load_mandate(db, B.load(db, bid)["mandate_id"])["all_in_max"] == 2500000      # not overwritten
+    t = db.one("SELECT * FROM tasks WHERE entity_id = ? AND title LIKE 'Review a WhatsApp answer — Budget%'", (bid,))
+    assert t and t["assignee_id"] == user(db, "buyer@t.test")["id"] and "50 lakhs" in t["title"]
+
+
+def test_new_sample_sentences_reach_intents_already_saved(wa, db):
+    WI.ensure(db)
+    db.execute("UPDATE wa_intents SET utterances = 'sell my salon' WHERE key = 'sell_salon'")
+    db.execute("DELETE FROM automation_settings WHERE key = 'intents_topup_v3'")
+    db.execute("DELETE FROM wa_intents WHERE key = 'is_investor'")
+    WI.ensure(db)
+    u = db.scalar("SELECT utterances FROM wa_intents WHERE key = 'sell_salon'").splitlines()
+    assert u[0] == "sell my salon" and "salon owner" in u and len(u) == len(set(x.lower() for x in u))
+    assert db.scalar("SELECT category FROM wa_intents WHERE key = 'is_investor'") == "buyer"        # new intent added
