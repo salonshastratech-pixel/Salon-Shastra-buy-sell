@@ -19,7 +19,8 @@ Known people who write <em>hi / menu</em> get their menu; <em>yes / call me</em>
     <div class="card-h"><strong>{{ s.title }}</strong>
       <span class="inline">{% if not s.is_active %}<span class="badge grey">off</span>{% endif %}<a class="btn sm" href="{{ url_for('wa_flows.edit', step_id=s.id) }}">✏️ Edit</a></span></div>
     {% include "wa_flows/_bubble.html" %}
-    {% if s.opts %}<ul class="small muted flow-opts">{% for o in s.opts %}<li><strong>{{ o.label }}</strong> → {{ ACTIONS[o.action] }}{% if o.action == 'step' and steps_by_key.get(o.target) %}: “{{ steps_by_key[o.target].title }}”{% elif o.target %}: {{ o.target }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+    {% if s.save_to %}<p class="small muted flow-opts">❓ Saves their reply as <strong>{{ SAVE_FIELDS.get(s.save_to, s.save_to) }}</strong>{% if s.next_key and steps_by_key.get(s.next_key) %}, then → “{{ steps_by_key[s.next_key].title }}”{% endif %}</p>{% endif %}
+    {% if s.opts %}<ul class="small muted flow-opts">{% for o in s.opts %}<li><strong>{{ o.label }}</strong> → {{ ACTIONS[o.action] }}{% if o.action == 'step' and steps_by_key.get(o.target) %}: “{{ steps_by_key[o.target].title }}”{% elif o.target == 'menu' %}: their own menu{% elif o.target %}: {{ o.target }}{% endif %}</li>{% endfor %}</ul>{% endif %}
   </div>
   {% endfor %}
 </div>

@@ -59,15 +59,18 @@ DEFAULT_STEPS = [
     ("seller_menu", "seller", "Salon owner menu", "Great to meet you, {name}! 💈\n\nWe help salon owners *sell "
      "confidentially*, *bring in a partner* and get a *free valuation* — your salon's name is never shared without your "
      "approval.\n\nYour advisor is *{advisor}* ({phone}). How can we help?", "buttons", None,
-     [("Free valuation", "form", ""), ("Talk to my advisor", "callback", ""), ("How it works", "step", "seller_how")]),
+     [("Share salon details", "step", "seller_q_salon"), ("Talk to my advisor", "callback", ""),
+      ("How it works", "step", "seller_how")]),
     ("seller_how", "seller", "How selling works", "How it works, {name}:\n\n1️⃣ Share your salon's details (private "
      "form)\n2️⃣ We value it and verify documents\n3️⃣ We match serious, verified buyers — confidentially\n4️⃣ We "
      "support you till handover\n\nNo listing on public sites. You approve every step.", "buttons", None,
-     [("Free valuation", "form", ""), ("Talk to my advisor", "callback", "")]),
+     [("Free valuation", "form", ""), ("Share salon details", "step", "seller_q_salon"),
+      ("Talk to my advisor", "callback", "")]),
     ("buyer_menu", "buyer", "Investor menu", "Welcome, {name}! ✨\n\nOwn a profitable salon with *Salon Shastra* — we "
      "find the location, set it up, hire and train the team, and run it with you.\n\nYour advisor is *{advisor}* "
      "({phone}). What would you like?", "buttons", None,
-     [("Franchise models", "deck", ""), ("Buy a running salon", "form", ""), ("Talk to my advisor", "callback", "")]),
+     [("Franchise models", "deck", ""), ("Share requirements", "step", "buyer_q_city"),
+      ("Talk to my advisor", "callback", "")]),
     ("academy_menu", "academy", "Academy menu", "Hello {name}! 🎓 *Salon Shastra Academy* trains you in hairdressing, "
      "barbering, colour, skin and nails — with hands-on practice and placement support.\n\nWhat would you like?",
      "buttons", None, [("Course details", "step", "academy_courses"), ("Apply now", "form", ""),
@@ -78,7 +81,29 @@ DEFAULT_STEPS = [
      [("Apply now", "form", ""), ("Talk to a counsellor", "callback", "")]),
     ("job_menu", "job", "Job seeker menu", "Hello {name}! 💼 We place stylists, barbers, beauticians and salon "
      "managers in good salons across the city.\n\nShare your profile and our team will call you with matching "
-     "openings.", "buttons", None, [("Share my profile", "form", ""), ("Talk to our team", "callback", "")]),
+     "openings.", "buttons", None, [("Quick details", "step", "job_q_role"), ("Full profile form", "form", ""),
+                                     ("Talk to our team", "callback", "")]),
+    # questions: the prospect's next message is saved on their record, then the next question follows
+    ("seller_q_salon", "seller", "Q: salon name", "Lovely! What is your salon's name? 💇", "none", None, []),
+    ("seller_q_area", "seller", "Q: salon area", "Which area and city is it in? (e.g. Kondapur, Hyderabad)", "none",
+     None, []),
+    ("seller_q_price", "seller", "Q: expected price", "Roughly what price do you expect for it? (e.g. 25 lakh — just "
+     "an idea, it stays confidential)", "none", None, []),
+    ("seller_q_when", "seller", "Q: seller timeline", "And when would you like to sell or bring in a partner? (this "
+     "month / in 3 months / just exploring)", "none", None, []),
+    ("buyer_q_city", "buyer", "Q: city", "Great! Which city are you looking in? 📍", "none", None, []),
+    ("buyer_q_area", "buyer", "Q: preferred areas", "Which areas do you prefer? (e.g. Kondapur, Gachibowli)", "none",
+     None, []),
+    ("buyer_q_budget", "buyer", "Q: budget", "What is your total budget? (e.g. 40 lakh)", "none", None, []),
+    ("buyer_q_when", "buyer", "Q: buyer timeline", "When would you like to start? (this month / in 3 months / just "
+     "exploring)", "none", None, []),
+    ("job_q_role", "job", "Q: role", "What role are you looking for? (e.g. women's hair stylist, barber, beautician, "
+     "salon manager)", "none", None, []),
+    ("job_q_exp", "job", "Q: experience", "How many years of experience do you have, and which area do you live in?",
+     "none", None, []),
+    ("details_thanks", "general", "Thanks for the details", "Thank you, {name}! ✅ *{advisor}* now has your details "
+     "and will call you soon. For anything, call or WhatsApp {phone}.", "buttons", None,
+     [("Talk to my advisor", "callback", ""), ("Main menu", "step", "menu")]),
     ("advisor", "general", "Advisor's number", "Your advisor is *{advisor}*. Call or WhatsApp {phone} — or reply "
      "here and we'll get back to you soon.", "none", None, []),
     ("callback_booked", "general", "Call-back booked", "Done, {name} ✅ *{advisor}* will call you shortly (within working "
@@ -90,22 +115,49 @@ DEFAULT_STEPS = [
 ]
 
 
+# question step -> (what the answer is saved as, the step that follows)
+QUESTIONS = {"seller_q_salon": ("salon_name", "seller_q_area"), "seller_q_area": ("area", "seller_q_price"),
+             "seller_q_price": ("asking_price", "seller_q_when"), "seller_q_when": ("timeline", "details_thanks"),
+             "buyer_q_city": ("city", "buyer_q_area"), "buyer_q_area": ("area", "buyer_q_budget"),
+             "buyer_q_budget": ("budget", "buyer_q_when"), "buyer_q_when": ("timeline", "details_thanks"),
+             "job_q_role": ("job_role", "job_q_exp"), "job_q_exp": ("experience", "details_thanks")}
+SAVE_FIELDS = {"name": "Name", "city": "City", "area": "Area / locality", "salon_name": "Salon name",
+               "asking_price": "Expected price", "budget": "Budget", "timeline": "Timeline", "job_role": "Role wanted",
+               "experience": "Experience", "note": "Other details"}
+PLACEHOLDERS = {"", "whatsapp enquiry", "salon name not given", "city not given", "area not given"}
+SKIP_WORDS = {"skip", "next", "pass", "-"}
+
+
 # -- steps -------------------------------------------------------------------------------------
+def _default_row(pos, key, flow, title, body, style, list_button, opts) -> dict:
+    save_to, next_key = QUESTIONS.get(key, (None, None))
+    return {"key": key, "flow": flow, "title": title, "body": body, "style": style, "list_button": list_button,
+            "options": json.dumps([{"label": a, "action": b, "target": c} for a, b, c in opts]),
+            "save_to": save_to, "next_key": next_key, "position": pos}
+
+
 def ensure_steps(db) -> None:
-    have = {r["key"] for r in db.all("SELECT key FROM wa_flow_steps")}
-    missing = [s for s in DEFAULT_STEPS if s[0] not in have]
-    if not missing:
-        return
+    """Add missing built-in steps, and bring built-in steps nobody has edited up to the current wording."""
+    rows = {r["key"]: r for r in db.all("SELECT * FROM wa_flow_steps")}
     now = now_iso()
+    todo = []
+    for pos, d in enumerate(DEFAULT_STEPS):
+        want = _default_row(pos, *d)
+        have = rows.get(d[0])
+        if not have:
+            todo.append(("insert", None, want))
+        elif have["updated_by"] is None and any(str(have.get(k) or "") != str(want[k] or "") for k in
+                                                ("title", "body", "style", "options", "save_to", "next_key",
+                                                 "list_button", "position")):
+            todo.append(("update", have["id"], want))
+    if not todo:
+        return
     with db:
-        for pos, (key, flow, title, body, style, list_button, opts) in enumerate(DEFAULT_STEPS):
-            if key in have:
-                continue
-            db.insert("wa_flow_steps", {"key": key, "flow": flow, "title": title, "body": body, "style": style,
-                                        "list_button": list_button,
-                                        "options": json.dumps([{"label": a, "action": b, "target": c}
-                                                               for a, b, c in opts]),
-                                        "is_active": 1, "position": pos, "updated_at": now})
+        for kind, sid, want in todo:
+            if kind == "insert":
+                db.insert("wa_flow_steps", {**want, "is_active": 1, "updated_at": now})
+            else:
+                db.update("wa_flow_steps", sid, {k: v for k, v in want.items() if k != "key"})
 
 
 def steps(db) -> list[dict]:
@@ -137,8 +189,17 @@ def save_step(db, actor, step_id: int, form) -> None:
         raise ValidationError({"body": "Write the message."})
     if len(body) > 1024:
         raise ValidationError({"body": f"WhatsApp allows 1,024 characters here ({len(body)} now)."})
-    style = form.get("style") if form.get("style") in ("buttons", "list", "none") else "buttons"
     keys = {r["key"] for r in db.all("SELECT key FROM wa_flow_steps")}
+    save_to, next_key = None, None
+    if form.get("style") == "question":
+        save_to = form.get("save_to")
+        if save_to not in SAVE_FIELDS:
+            raise ValidationError({"save_to": "Choose what their answer is saved as."})
+        next_key = form.get("next_key") or None
+        if next_key and next_key not in keys:
+            raise ValidationError({"next_key": "Choose the step that follows."})
+    style = form.get("style") if form.get("style") in ("buttons", "list", "none") else (
+        "none" if form.get("style") == "question" else "buttons")
     opts = []
     for i in range(10):
         label = (form.get(f"opt_label_{i}") or "").strip()
@@ -149,7 +210,7 @@ def save_step(db, actor, step_id: int, form) -> None:
         limit = 20 if style == "buttons" else 24
         if len(label) > limit:
             raise ValidationError({"options": f"“{label}” is too long — WhatsApp allows {limit} characters."})
-        if action == "step" and target not in keys:
+        if action == "step" and target not in keys | {"menu"}:
             raise ValidationError({"options": f"“{label}” opens a step — choose which one."})
         if action == "category" and target not in CATEGORY_MENU:
             raise ValidationError({"options": f"“{label}” chooses a category — pick one."})
@@ -168,7 +229,7 @@ def save_step(db, actor, step_id: int, form) -> None:
     with db:
         db.update("wa_flow_steps", step_id, {
             "title": (form.get("title") or s["title"]).strip()[:80], "body": body, "style": style,
-            "options": json.dumps(opts), "media_id": media_id,
+            "options": json.dumps(opts), "media_id": media_id, "save_to": save_to, "next_key": next_key,
             "list_button": ((form.get("list_button") or "Choose").strip()[:20]) if style == "list" else None,
             "is_active": 1 if form.get("is_active", "1") == "1" else 0, "updated_by": actor["id"],
             "updated_at": now_iso()})
@@ -401,10 +462,17 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
         return "opted out"
     if reply_id and reply_id.startswith("f:"):
         return _on_option(db, conv, reply_id, profile_name)
+    asked = _open_question(db, conv)
+    if asked and word not in MENU_WORDS and word not in NOT_INTERESTED:
+        return save_answer(db, conv, asked, text, profile_name)
     if not opp and not inq:
         return "start" if send_step(db, conv, "start", profile_name) else "start already sent"
     category = opp["kind"] if opp else inq["kind"]
-    if word in MENU_WORDS:
+    first_chat = db.scalar("SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND direction = 'in'",
+                           (conv["id"],)) <= 1 and not db.scalar(
+        "SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND template_key LIKE 'flow:%'", (conv["id"],))
+    if word in MENU_WORDS or (first_chat and word not in NOT_INTERESTED | INTERESTED):
+        # "hi" / "menu" — or their very first message (e.g. the pre-filled text of a click-to-WhatsApp ad)
         send_step(db, conv, CATEGORY_MENU[category], profile_name, force=True)
         return "menu"
     if word in NOT_INTERESTED:
@@ -419,6 +487,81 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
     return "left for the team"
 
 
+def _open_question(db, conv) -> dict | None:
+    """The question this person was just asked (within 24 hours), if any."""
+    if not conv.get("flow_step") or (conv.get("flow_at") or "") < to_iso(now_utc() - timedelta(hours=24)):
+        return None
+    st = step(db, conv["flow_step"])
+    return st if st and st.get("save_to") else None
+
+
+def save_answer(db, conv, st: dict, text: str, profile_name=None) -> str:
+    """Keep the answer on the record (the field itself where it is still empty, always as a note), then go on."""
+    answer = (text or "").strip()[:300]
+    opp, inq = _contact_bits(db, conv)
+    field = st["save_to"]
+    skipped = answer.lower().rstrip(".! ") in SKIP_WORDS
+    if not skipped and answer:
+        label = SAVE_FIELDS.get(field, field)
+        _note(db, opp, inq, f"WhatsApp answer — {label}: {answer}")
+        _fill_field(db, opp, inq, field, answer)
+    nxt = st.get("next_key")
+    if nxt == "menu" or not nxt:
+        nxt = CATEGORY_MENU.get((opp or {}).get("kind") or (inq or {}).get("kind"), "") if nxt == "menu" else None
+    if nxt:
+        send_step(db, db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],)), nxt, profile_name, force=True)
+    else:
+        db.update("conversations", conv["id"], {"flow_step": None})
+    if nxt == "details_thanks" or not nxt:
+        owner = (opp or {}).get("primary_owner_id") or (inq or {}).get("owner_id")
+        name = (opp or {}).get("contact_name") or (inq or {}).get("full_name") or profile_name or conv["phone"]
+        if owner:
+            link = f"/{'buyers' if opp and opp['kind'] == 'buyer' else 'sellers'}/{opp['id']}" if opp else \
+                (f"/inquiries/{inq['id']}" if inq else f"/inbox/{conv['id']}")
+            T.notify(db, owner, "hot_lead", f"{name} shared their details on WhatsApp — call them", link)
+    return "skipped" if skipped else "answer saved"
+
+
+def _fill_field(db, opp, inq, field, answer) -> None:
+    """Put the answer into the record's own field where that field is still empty (never overwrite real data)."""
+    def empty(v):
+        return (str(v or "").strip().lower()) in PLACEHOLDERS
+    now = now_iso()
+    if opp:
+        c = db.one("SELECT * FROM contacts WHERE id = ?", (opp["contact_id"],))
+        biz = db.one("SELECT * FROM salon_businesses WHERE id = ?", (opp["business_id"],)) if opp.get("business_id") else None
+        if field == "name" and empty(c["full_name"]):
+            db.update("contacts", c["id"], {"full_name": answer[:120], "updated_at": now})
+        elif field == "salon_name" and biz and empty(biz.get("name")):
+            db.update("salon_businesses", biz["id"], {"name": answer[:120]})
+        elif field == "city":
+            if biz and empty(biz.get("city")):
+                db.update("salon_businesses", biz["id"], {"city": answer[:80]})
+            if empty(c.get("city")):
+                db.update("contacts", c["id"], {"city": answer[:80], "updated_at": now})
+        elif field == "area":
+            if biz and empty(biz.get("locality")):
+                area, _sep, city = answer.partition(",")
+                upd = {"locality": area.strip()[:80]}
+                if city.strip() and empty(biz.get("city")):
+                    upd["city"] = city.strip()[:80]
+                db.update("salon_businesses", biz["id"], upd)
+            if empty(c.get("locality")):
+                db.update("contacts", c["id"], {"locality": answer.split(",")[0].strip()[:80], "updated_at": now})
+    elif inq:
+        upd = {}
+        if field == "name" and empty(inq["full_name"]):
+            upd["full_name"] = answer[:120]
+        elif field == "city" and empty(inq.get("city")):
+            upd["city"] = answer[:80]
+        elif field == "area" and empty(inq.get("locality")):
+            upd["locality"] = answer.split(",")[0].strip()[:80]
+        label = SAVE_FIELDS.get(field, field)
+        upd["notes"] = ((inq.get("notes") or "") + f"\n{label}: {answer}").strip()[:3000]
+        upd["updated_at"] = now
+        db.update("inquiries", inq["id"], upd)
+
+
 def _on_option(db, conv, reply_id: str, profile_name) -> str:
     try:
         _f, key, idx = reply_id.split(":")
@@ -429,6 +572,8 @@ def _on_option(db, conv, reply_id: str, profile_name) -> str:
     action, target = opt["action"], opt.get("target") or ""
     opp, inq = _contact_bits(db, conv)
     if action == "step":
+        if target == "menu":
+            target = CATEGORY_MENU.get((opp or {}).get("kind") or (inq or {}).get("kind"), "start")
         send_step(db, conv, target, profile_name, force=True)
     elif action == "category":
         create_for_category(db, conv, target, profile_name)
@@ -485,7 +630,10 @@ def _callback(db, conv, opp, inq, profile_name) -> None:
     if not opp and not inq:
         send_step(db, conv, "start", profile_name, force=True)
         return
-    _task(db, opp, inq, "Asked for a call on WhatsApp — call now", "high", 30)
+    etype, eid = ("opportunity", opp["id"]) if opp else ("inquiry", inq["id"])
+    if not db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = ? AND entity_id = ? AND status = 'open' AND "
+                     "title LIKE 'Replied on WhatsApp%'", (etype, eid)):     # the inbox may have made one already
+        _task(db, opp, inq, "Asked for a call on WhatsApp — call now", "high", 30)
     owner = (opp or {}).get("primary_owner_id") or (inq or {}).get("owner_id")
     if owner:
         name = (opp or {}).get("contact_name") or (inq or {}).get("full_name")

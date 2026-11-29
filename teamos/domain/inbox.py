@@ -492,6 +492,31 @@ def opt_out(db, contact_id: int, conv: dict, provider: str) -> None:
     audit.record(db, None, "consent.opt_out", "contact", contact_id, {"channel": "whatsapp"})
 
 
+META_ERRORS = {
+    131049: "Meta held it back: this person has received many marketing messages lately. Try again in a few days, "
+            "or call them.",
+    131050: "This person has stopped marketing messages from businesses on WhatsApp.",
+    131026: "Could not be delivered: the number is not on WhatsApp or cannot receive messages (old app, blocked us).",
+    131047: "More than 24 hours since they last wrote: only an approved template can be sent now.",
+    131051: "WhatsApp does not support this kind of message.",
+    131053: "Meta could not download the picture / video / audio. Check the file in the media library.",
+    131056: "Too many messages to this person in a short time — slow down.",
+    132001: "Template not found in Meta (or not approved in this language).",
+    132015: "Meta paused this template because of low quality ratings.",
+    132016: "Meta disabled this template because of low quality ratings.",
+    130472: "Meta's own experiment: this message was not delivered to this person.",
+}
+
+
+def meta_error_text(errors: list | None) -> str | None:
+    if not errors:
+        return None
+    e = errors[0] or {}
+    code = e.get("code")
+    nice = META_ERRORS.get(int(code)) if str(code or "").isdigit() else None
+    return (nice + f" (Meta {code})") if nice else (e.get("title") or e.get("message") or f"Meta error {code}")
+
+
 def apply_status(db, provider_message_id: str, status: str, error: str | None = None) -> bool:
     m = db.one("SELECT * FROM messages WHERE provider_message_id = ?", (provider_message_id,))
     if not m:
@@ -567,7 +592,7 @@ def process_event(db, ev: dict) -> None:
                     logging.getLogger("teamos.wa_flows").exception("flow reply failed")
             outcome = "processed"
         else:
-            err = (body.get("errors") or [{}])[0].get("title") if body.get("errors") else None
+            err = meta_error_text(body.get("errors"))
             outcome = "processed" if apply_status(db, body.get("id"), body.get("status"), err) else "ignored"
         db.update("webhook_events", ev["id"], {"status": outcome, "attempts": ev["attempts"] + 1,
                                                "processed_at": now_iso(), "error": None})
@@ -776,7 +801,8 @@ def batch_summary(db, batch_id: int) -> dict:
             "suppressed": by.get("suppressed", 0), "failed": by.get("failed", 0),
             "delivered": msgs.get("delivered", 0) + msgs.get("read", 0), "read": msgs.get("read", 0),
             "msg_failed": msgs.get("failed", 0), "replied": replied,
-            "cost": round(ok * PRICE_INR["marketing" if purpose == "marketing" else "service"]),
+            "cost": round(ok * PRICE_INR["marketing" if purpose == "marketing" or (t and t.get("meta_category") ==
+                                                                                 "MARKETING") else "service"]),
             "cap": cap, "used_today": used, "room_today": room,
             "days": 1 if not cap or not ok else -(-max(ok - (room or 0), 0) // cap) + (1 if room else 0),
             "state": counts.get("state"), "why": counts.get("why"),

@@ -116,8 +116,9 @@ def test_after_hours_answers_once(flows, db, monkeypatch):
     monkeypatch.setattr(WF, "after_hours", lambda at=None: True)
     _hook(flows, db, _msg("919300440005", "h1", "Is the salon still available?"))
     _hook(flows, db, _msg("919300440005", "h2", "Hello?? anyone"))
+    _hook(flows, db, _msg("919300440005", "h3", "??"))
     keys = [m["template_key"] for m in _out(db, "919300440005")]
-    assert keys == ["flow:after_hours"]
+    assert keys == ["flow:buyer_menu", "flow:after_hours"]     # first chat: their menu; then the night note, once
 
 
 def test_admin_builds_a_step_with_an_image_and_buttons(flows, db, login):

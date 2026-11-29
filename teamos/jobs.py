@@ -57,7 +57,8 @@ def schedule_periodic(db) -> None:
     enqueue(db, "lead_time_backfill", dedupe_key="lead_time_backfill:v1")  # once
     enqueue(db, "wa_nudges", dedupe_key="wa_nudges:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
     enqueue(db, "wa_standing", dedupe_key="wa_standing:" + n.strftime("%Y%m%d") + str(n.hour // 6))  # 4 a day
-    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v3")  # once: new templates go to Meta
+    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v4")
+    enqueue(db, "wa_templates_check", dedupe_key="wa_templates_check:" + n.strftime("%Y%m%d%H"))  # hourly  # once: new templates go to Meta
     enqueue(db, "batch_resume", dedupe_key="batch_resume:" + ten.strftime("%Y%m%d%H%M"))  # every 10 min
 
 
@@ -157,6 +158,28 @@ def meta_submit_new(db, payload) -> str:
     for u in db.all("SELECT id FROM users WHERE role = 'super_admin' AND is_active = 1"):
         T.notify(db, u["id"], "system", msg[:480], "/admin/templates")
     return msg[:480]
+
+
+@handler("wa_templates_check")
+def wa_templates_check(db, payload) -> str:
+    """Hourly: Meta's approval status for every template, so approvals take effect without anyone pressing a button.
+    The admins hear about rejections once."""
+    from flask import current_app, has_app_context
+
+    from . import messaging
+    from . import meta_templates as MT
+    cfg = current_app.config if has_app_context() else None
+    if not (messaging._cfg("WHATSAPP_BUSINESS_ACCOUNT_ID", cfg) and messaging._cfg("WHATSAPP_ACCESS_TOKEN", cfg)):
+        return "WhatsApp not set up"
+    before = {r["key"]: r["meta_status"] for r in db.all("SELECT key, meta_status FROM message_templates")}
+    c = MT.cross_check(db, None, MT.fetch_meta_templates(cfg))
+    bad = [r for r in db.all("SELECT key, name, meta_status FROM message_templates WHERE meta_status IN "
+                             "('REJECTED','DISABLED','PAUSED')") if before.get(r["key"]) != r["meta_status"]]
+    for r in bad:
+        for u in db.all("SELECT id FROM users WHERE role = 'super_admin' AND is_active = 1"):
+            T.notify(db, u["id"], "system", f"Meta {r['meta_status'].lower()} the WhatsApp template “{r['name']}” — "
+                                            "open Message templates to fix the wording", "/admin/templates")
+    return f"{c['approved']} approved, {c['pending']} pending, {c['rejected']} rejected, {c['missing']} missing"
 
 
 @handler("batch_resume")

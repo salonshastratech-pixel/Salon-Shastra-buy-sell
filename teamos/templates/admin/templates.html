@@ -25,7 +25,7 @@
           <tr><td>Samples</td><td>{% for v in t.meta_vars %}{% raw %}{{{% endraw %}{{ loop.index }}{% raw %}}}{% endraw %} = {{ SAMPLES.get(v, 'example') }}{{ ', ' if not loop.last }}{% endfor %}</td></tr></table>{% endif %}
         {% if t.meta_body and t.meta_issue %}<p class="unknown">Meta's approved text: <span class="mono">{{ t.meta_body }}</span></p>{% endif %}
       </details></td>
-    <td>{{ t.meta_category or '—' }}{% if t.meta_category == 'MARKETING' %}<div class="muted">needs marketing consent</div>{% endif %}</td>
+    <td>{{ t.meta_category or '—' }}{% if t.meta_category == 'MARKETING' and t.category != 'marketing' %}<div class="muted">Meta bills it as marketing (≈ ₹0.88 a message)</div>{% elif t.meta_category == 'UTILITY' %}<div class="muted">≈ ₹0.13 a message</div>{% endif %}</td>
     <td>{% if t.meta_category == 'REPLY' %}<span class="badge grey">reply only</span>
       {% elif t.live_ready %}<span class="badge ok">approved · live-ready</span>
       {% elif t.meta_status %}<span class="badge {{ 'bad' if t.meta_status in ('REJECTED','DISABLED','PAUSED') else 'warn' }}">{{ t.meta_status|lower|replace('_',' ') }}</span>

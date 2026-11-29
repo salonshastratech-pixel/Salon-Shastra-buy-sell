@@ -16,9 +16,13 @@
     <div class="field"><label>Choices shown as</label><select name="style">
       <option value="buttons" {{ 'selected' if s.style == 'buttons' }}>Tap buttons (up to 3)</option>
       <option value="list" {{ 'selected' if s.style == 'list' }}>Pick-list (up to 10)</option>
-      <option value="none" {{ 'selected' if s.style == 'none' }}>No choices — just the message</option></select></div>
+      <option value="none" {{ 'selected' if s.style == 'none' and not s.save_to }}>No choices — just the message</option>
+      <option value="question" {{ 'selected' if s.save_to }}>Question — save their reply, then go on</option></select></div>
     <div class="field"><label>Pick-list button text</label><input name="list_button" maxlength="20" value="{{ s.list_button or 'Choose' }}"></div>
+    <div class="field"><label>Question: save their reply as</label><select name="save_to"><option value="">—</option>{% for k, l in SAVE_FIELDS.items() %}<option value="{{ k }}" {{ 'selected' if s.save_to == k }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Question: then send</label><select name="next_key"><option value="">Nothing (end)</option>{% for x in steps if x.key != s.key %}<option value="{{ x.key }}" {{ 'selected' if s.next_key == x.key }}>{{ x.title }}</option>{% endfor %}</select></div>
   </div>
+  <p class="small muted">Questions: their next message is saved on their record (in the field itself when it is still empty, and always as a note on the timeline), then the next step goes out. They can reply <em>skip</em>. The owner is alerted when the last answer comes in.</p>
   <h3>Choices</h3>
   <p class="small muted">Button text: up to 20 characters (pick-list: 24). For “Open another step” the target is a step name; for “Choose category”: seller, buyer, academy or job; for a web link: an https:// address.</p>
   <datalist id="targets">{% for x in steps %}<option value="{{ x.key }}">{{ x.title }}</option>{% endfor %}{% for k, l in CATEGORIES.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</datalist>

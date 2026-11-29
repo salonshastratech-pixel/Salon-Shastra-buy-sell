@@ -37,6 +37,7 @@ def index():
     rows = WF.steps(db)
     by_flow = {k: [r for r in rows if r["flow"] == k] for k in WF.FLOWS}
     return render_template("wa_flows/index.html", by_flow=by_flow, FLOWS=WF.FLOWS, ACTIONS=WF.ACTIONS,
+                           SAVE_FIELDS=WF.SAVE_FIELDS,
                            media_count=db.scalar("SELECT COUNT(*) FROM wa_media"), on=WF.enabled(db),
                            steps_by_key={r["key"]: r for r in rows}, sample=_sample(db))
 
@@ -62,6 +63,7 @@ def edit(step_id):
         except ValidationError as e:
             flash(_msg(e), "error")
     return render_template("wa_flows/edit.html", s=s, steps=WF.steps(db), media=WF.media_list(db), ACTIONS=WF.ACTIONS,
+                           SAVE_FIELDS=WF.SAVE_FIELDS,
                            CATEGORIES={"seller": "Salon owner", "buyer": "Investor / buyer", "academy": "Academy",
                                        "job": "Job seeker"}, sample=_sample(db))
 
