@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% set crumbs = [(url_for('inbox.batches'), 'Bulk messages')] %}
+{% block title %}Choose columns · {{ up.filename }}{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>{{ up.filename }}</h1><div class="sub">Pick the tab and tell TeamOS which column is which. Nothing is sent from this page.</div></div></div>
+{% include "whatsapp/_nav.html" %}
+
+{% if up.tabs|length > 1 %}
+<div class="card"><h2>Tab (sheet)</h2>
+  <div class="check-row">{% for x in up.tabs %}<a class="btn sm {{ 'primary' if x.name == tab.name }}" href="{{ url_for('inbox.batch_columns', uid=up.id, tab=x.name, template_key=t.key if t else '') }}">{{ x.name }} <span class="muted">({{ x.rows|length }} rows)</span></a>{% endfor %}</div></div>
+{% endif %}
+
+<div class="card"><h2>Preview of “{{ tab.name }}” <span class="small muted">— {{ tab.rows|length }} rows</span></h2>
+  <div class="table-wrap"><table class="small"><tr>{% for h in tab.header %}<th>{{ loop.index0 + 1 }}. {{ h }}</th>{% endfor %}</tr>
+  {% for r in sample %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</table></div></div>
+
+<form method="get" class="card"><input type="hidden" name="tab" value="{{ tab.name }}">
+  <h2>Template</h2>
+  <div class="inline"><select name="template_key" aria-label="Template">{% for x in templates %}<option value="{{ x.key }}" {{ 'selected' if t and x.key == t.key }}>{{ x.name }}{{ ' — marketing' if x.category == 'marketing' or x.meta_category == 'MARKETING' }}</option>{% endfor %}</select>
+  <button class="btn sm">Use this template</button></div>
+  {% if t %}<div class="link-box small">{{ t.body }}</div>{% endif %}
+</form>
+
+{% if t %}
+<form method="post" class="card">{{ csrf() }}<input type="hidden" name="tab" value="{{ tab.name }}"><input type="hidden" name="template_key" value="{{ t.key }}">
+  <h2>Columns</h2>
+  {% macro colsel(name, chosen, required=False) %}<select name="{{ name }}" {{ 'required' if required }}><option value="">{{ '— choose —' if required else 'Not in the sheet' }}</option>{% for h in tab.header %}<option value="{{ loop.index0 }}" {{ 'selected' if chosen is not none and chosen == loop.index0 }}>{{ loop.index0 + 1 }}. {{ h }}</option>{% endfor %}</select>{% endmacro %}
+  <div class="form-grid">
+    <div class="field"><label>Mobile number column</label>{{ colsel('phone_col', form.phone_col|int if form.phone_col else guess.phone, True) }}</div>
+    <div class="field"><label>Name column <span class="small muted">— fills {name}</span></label>{{ colsel('name_col', form.name_col|int if form.name_col else guess.name) }}</div>
+    {% for p in blanks %}
+    <div class="field"><label>{{ '{' ~ p ~ '}' }} from column</label>{{ colsel('var_col_' ~ p, form['var_col_' ~ p]|int if form['var_col_' ~ p] else (guess.area if p == 'area' else none)) }}</div>
+    <div class="field"><label>…or one {{ '{' ~ p ~ '}' }} for everyone <span class="small muted">(also used where a cell is empty)</span></label><input name="var_default_{{ p }}" value="{{ form['var_default_' ~ p] or '' }}"></div>
+    {% endfor %}
+    <div class="field"><label>Batch name</label><input name="name" value="{{ form.name or (up.filename ~ ' · ' ~ tab.name) }}"></div>
+  </div>
+  <label class="check"><input type="checkbox" name="consent_declared" value="1" {{ 'checked' if form.consent_declared }}> Everyone in this list agreed to receive WhatsApp messages from Salon Shastra{% if t.category == 'marketing' or t.meta_category == 'MARKETING' %} (including offers and updates){% endif %}.</label>
+  <p class="small muted">Meta requires this opt-in. Without the tick, only people who already agreed in TeamOS receive it. Anyone who replied STOP or asked not to be contacted is never messaged, whatever the sheet says.</p>
+  <button class="btn primary">Create the draft batch</button> <span class="small muted">Then: check the pre-flight list, a reviewer approves, and you start sending.</span>
+</form>
+{% else %}<div class="card empty">No template can go to a group yet{% if not templates %} — none is approved by Meta{% endif %}.</div>{% endif %}
+{% endblock %}

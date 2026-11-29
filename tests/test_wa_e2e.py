@@ -218,9 +218,13 @@ def test_cost_estimate_follows_metas_own_category(wa, db, login):
     I.ensure_templates(db)
     db.execute("UPDATE message_templates SET meta_category = 'MARKETING' WHERE key = 'enquiry_ack'")
     admin_u = user(db, "admin@t.test")
-    B.create_lead(db, admin_u, {"full_name": "Cost Check", "phone": "9300550007", "city": "Hyderabad",
-                                "source": "meta_lead", "consent_contact": "1",
-                                "owner_id": str(user(db, "buyer@t.test")["id"])})
+    oid = B.create_lead(db, admin_u, {"full_name": "Cost Check", "phone": "9300550007", "city": "Hyderabad",
+                                      "source": "meta_lead", "consent_contact": "1",
+                                      "owner_id": str(user(db, "buyer@t.test")["id"])})["opportunity_id"]
+    from teamos.timeutil import now_iso
+    db.insert("contact_consents", {"contact_id": db.scalar("SELECT contact_id FROM opportunities WHERE id = ?", (oid,)),
+                                   "purpose": "marketing", "channel": "whatsapp", "granted": 1, "source": "test",
+                                   "captured_at": now_iso()})       # Meta calls it marketing: needs updates opt-in
     admin = login("admin@t.test")
     r = admin.post("/inbox/batches", {"action": "draft", "name": "x", "template_key": "enquiry_ack",
                                       "audience": "custom", "f_kind": "buyer"})

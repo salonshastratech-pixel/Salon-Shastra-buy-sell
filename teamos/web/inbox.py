@@ -6,6 +6,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, 
 
 from .. import messaging
 from ..db import get_db
+from ..domain import broadcast as BC
 from ..domain import inbox as I
 from ..domain import reports as R
 from ..domain import tasks as I_T
@@ -255,8 +256,11 @@ def batches():
     if request.method == "POST":
         f = request.form
         form = {k: v for k, v in f.items()}
-        form["f_stages"] = f.getlist("f_stages")
-        filters = {"kind": f.get("f_kind"), "status": f.get("f_status"), "stages": f.getlist("f_stages"),
+        for k in ("f_stages", "f_kinds", "f_statuses", "f_inq_statuses"):
+            form[k] = f.getlist(k)
+        filters = {"kind": f.get("f_kind"), "kinds": f.getlist("f_kinds"), "statuses": f.getlist("f_statuses"),
+                   "inq_statuses": f.getlist("f_inq_statuses"), "status": f.get("f_status"),
+                   "stages": f.getlist("f_stages"),
                    "city": f.get("f_city"), "locality": f.get("f_locality"), "source": f.get("f_source"),
                    "owner_id": f.get("f_owner_id"), "temperature": f.get("f_temperature"),
                    "idle_days": f.get("f_idle_days")}
@@ -285,13 +289,65 @@ def batches():
     from ..domain import sellers as S
     stages = list(dict.fromkeys([(k, "Owner · " + v) for k, v in S.STAGE_LABELS.items()]
                                 + [(k, "Buyer · " + v) for k, v in B.STAGE_LABELS.items()]))
+    from ..domain import inquiries as IQ
+    inq_statuses = list(dict.fromkeys([(k, ("Academy · " if kind == "academy" else "Job · ") + v)
+                                       for kind, sts in IQ.STATUSES.items() for k, v in sts]))
     return render_template("inbox/batches.html", rows=rows, templates=templates, AUDIENCES=I.AUDIENCES,
+                           TYPES=BC.TYPES, OPP_STATUSES=BC.OPP_STATUSES, inq_statuses=inq_statuses,
+                           can_upload=user_can(db, g.user, "crm.assign"),
                            wa=messaging.whatsapp_status(current_app.config), form=form, counted=counted,
                            st=messaging.standing(db), stages=stages,
                            owners=db.all("SELECT id, full_name FROM users WHERE is_active = 1 AND role <> 'finance' "
                                          "ORDER BY full_name"),
                            sources=[r["source"] for r in db.all("SELECT DISTINCT source FROM opportunities WHERE "
                                                                 "source IS NOT NULL ORDER BY source")])
+
+
+@bp.route("/batches/upload", methods=["POST"])
+@require("crm.assign")
+def batch_upload():
+    """Step 1 of a broadcast to a list: an Excel / CSV file or a Google Sheets link."""
+    db = get_db()
+    try:
+        f = request.files.get("file")
+        if f and f.filename:
+            uid = BC.upload(db, g.user, f.filename, f.read())
+        else:
+            uid = BC.upload_link(db, g.user, request.form.get("link"))
+        return redirect(url_for("inbox.batch_columns", uid=uid))
+    except ValidationError as e:
+        flash(_msg(e), "error")
+        return redirect(url_for("inbox.batches") + "#upload")
+
+
+@bp.route("/batches/upload/<int:uid>", methods=["GET", "POST"])
+@require("crm.assign")
+def batch_columns(uid):
+    """Step 2: which tab, which column is the name / mobile, which column fills each blank of the template."""
+    db = get_db()
+    up = BC.load_upload(db, uid)
+    if not up:
+        flash("This upload has expired — upload the file again.", "error")
+        return redirect(url_for("inbox.batches") + "#upload")
+    if request.method == "POST":
+        try:
+            bid, rep = BC.create_from_upload(db, g.user, uid, request.form)
+            flash(f"Batch drafted from {rep['rows']:,} rows: {rep['added']:,} people "
+                  f"({rep['new_contacts']:,} new to TeamOS)"
+                  + (f", {rep['invalid']:,} rows without a valid mobile" if rep["invalid"] else "")
+                  + (f", {rep['duplicates']:,} repeated numbers" if rep["duplicates"] else "")
+                  + (f", {rep['missing']:,} with an empty value (skipped)" if rep["missing"] else "") + ".", "ok")
+            return redirect(url_for("inbox.batch", batch_id=bid))
+        except ValidationError as e:
+            flash(_msg(e), "error")
+    tab = next((t for t in up["tabs"] if t["name"] == (request.values.get("tab") or "")), up["tabs"][0])
+    live = messaging.whatsapp_status(current_app.config)["live"]
+    templates = [t for t in I.usable_templates(db, live) if I.batch_allowed(t)]
+    tkey = request.values.get("template_key") or (templates[0]["key"] if templates else "")
+    t = next((x for x in templates if x["key"] == tkey), templates[0] if templates else None)
+    return render_template("inbox/batch_columns.html", up=up, tab=tab, guess=BC.guess(tab["header"]),
+                           templates=templates, t=t, blanks=BC.placeholders_to_fill(t) if t else [],
+                           sample=tab["rows"][:5], form=request.form)
 
 
 @bp.route("/batches/<int:batch_id>", methods=["GET", "POST"])
@@ -325,7 +381,7 @@ def batch(batch_id):
     t = I.template(db, b["template_key"])
     rows = I.batch_preview(db, batch_id)
     return render_template("inbox/batch.html", b=b, t=t, rows=rows, aud=json.loads(b["audience"]), AUDIENCES=I.AUDIENCES,
-                           s=I.batch_summary(db, batch_id),
+                           s=I.batch_summary(db, batch_id), checks=BC.preflight(db, batch_id),
                            can_approve=user_can(db, g.user, "crm.assign"), wa=messaging.whatsapp_status(current_app.config),
                            counts=json.loads(b["counts"]) if b["counts"] else None)
 

@@ -289,6 +289,8 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
         if probs:
             raise ValidationError({"template": "Cannot send: " + "; ".join(probs) + "."})
         category = t["category"]
+        if batch_id and t.get("meta_category") == "MARKETING":
+            category = "marketing"           # Meta bills and limits it as marketing: only people who agreed to updates
         body = messaging.render(t["body"], variables)
         stored = messaging.render(t["body"], {**variables, **(stored_variables or {})})
         blocks, warns = check_send(db, actor, contact_id, category)
@@ -687,11 +689,19 @@ def _audience_where(audience: str, filters: dict | None) -> tuple[str, list]:
         return AUDIENCES[audience][1], []
     f = filters or {}
     w, p = ["1 = 1"], []
-    if f.get("kind") in ("seller", "buyer"):
-        w.append("o.kind = ?")
-        p.append(f["kind"])
+    kinds = [k for k in (f.get("kinds") or ([f["kind"]] if f.get("kind") else [])) if k]
+    if kinds:
+        opp_kinds = [k for k in kinds if k in ("seller", "buyer")]
+        if not opp_kinds:
+            return "1 = 0", []                 # only academy / job inquiries chosen
+        w.append("o.kind IN (" + ",".join("?" * len(opp_kinds)) + ")")
+        p += opp_kinds
+    statuses = [s for s in (f.get("statuses") or []) if s in ("active", "holding", "closed")]
     st = f.get("status") or "open"
-    if st == "open":
+    if statuses:
+        w.append("o.status IN (" + ",".join("?" * len(statuses)) + ")")
+        p += statuses
+    elif st == "open":
         w.append("o.status <> 'closed'")
     elif st in ("active", "holding", "closed"):
         w.append("o.status = ?")
@@ -722,9 +732,11 @@ def _audience_where(audience: str, filters: dict | None) -> tuple[str, list]:
 
 
 def audience_count(db, audience: str, filters: dict | None = None) -> int:
+    from . import broadcast as BC
     where, params = _audience_where(audience, filters)
-    return db.scalar("SELECT COUNT(DISTINCT o.contact_id) FROM opportunities o JOIN contacts c ON c.id = o.contact_id "
-                     "WHERE COALESCE(c.do_not_contact, 0) = 0 AND " + where, params) or 0
+    n = db.scalar("SELECT COUNT(DISTINCT o.contact_id) FROM opportunities o JOIN contacts c ON c.id = o.contact_id "
+                  "WHERE COALESCE(c.do_not_contact, 0) = 0 AND " + where, params) or 0
+    return n + (BC.inquiry_count(db, filters or {}) if audience == "custom" else 0)
 
 
 def create_batch(db, actor, name: str, template_key: str, audience: str, variables: dict,
@@ -754,6 +766,9 @@ def create_batch(db, actor, name: str, template_key: str, audience: str, variabl
         db.execute("INSERT INTO batch_recipients (batch_id, contact_id, opportunity_id) SELECT ?, o.contact_id, MIN(o.id) "
                    "FROM opportunities o JOIN contacts c ON c.id = o.contact_id WHERE COALESCE(c.do_not_contact, 0) = 0 "
                    "AND " + where + " GROUP BY o.contact_id", (bid, *params))
+        if audience == "custom":
+            from . import broadcast as BC
+            BC.add_inquiry_recipients(db, bid, filters or {}, actor)          # academy / job seekers
         n = db.scalar("SELECT COUNT(*) FROM batch_recipients WHERE batch_id = ?", (bid,))
         if not n:
             raise ValidationError({"audience": "Nobody matches these filters."})
@@ -778,7 +793,8 @@ def batch_summary(db, batch_id: int) -> dict:
     """Counts for the batch page, computed in the database (fast for 10,000 people)."""
     b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
     t = template(db, b["template_key"])
-    purpose = "marketing" if t and t["category"] == "marketing" else "service_contact"
+    purpose = "marketing" if t and (t["category"] == "marketing" or t.get("meta_category") == "MARKETING") \
+        else "service_contact"
     by = {r["status"]: r["n"] for r in db.all("SELECT status, COUNT(*) AS n FROM batch_recipients WHERE batch_id = ? "
                                               "GROUP BY status", (batch_id,))}
     pending = by.get("pending", 0)
@@ -818,9 +834,10 @@ def batch_preview(db, batch_id: int, limit: int = 100) -> list[dict]:
     rows = db.all("SELECT r.*, c.full_name, c.phone_normalized FROM batch_recipients r JOIN contacts c ON c.id = r.contact_id "
                   "WHERE batch_id = ? ORDER BY CASE r.status WHEN 'pending' THEN 1 ELSE 0 END, c.full_name LIMIT ?",
                   (batch_id, limit))
+    cat = "marketing" if t["category"] == "marketing" or t.get("meta_category") == "MARKETING" else t["category"]
     for r in rows:
         if r["status"] == "pending":
-            blocks, _ = check_send(db, None, r["contact_id"], t["category"])
+            blocks, _ = check_send(db, None, r["contact_id"], cat)
             r["eligible"], r["why"] = not blocks, "; ".join(blocks)
         else:
             r["eligible"], r["why"] = False, r["reason"] or r["status"]
@@ -836,6 +853,10 @@ def approve_batch(db, actor, batch_id: int) -> None:
         raise ValidationError("Only a draft batch can be approved.")
     if b["created_by"] == actor["id"] and not user_can(db, actor, "settings.manage"):
         raise ValidationError("Someone other than the creator must approve a batch.")
+    from . import broadcast as BC
+    stop = BC.blockers(db, batch_id)
+    if stop:
+        raise ValidationError("Not approved — " + " · ".join(stop))
     with db:
         db.update("batches", batch_id, {"status": "approved", "approved_by": actor["id"], "approved_at": now_iso(),
                                         "updated_at": now_iso()})
@@ -859,6 +880,10 @@ def send_batch(db, actor, batch_id: int) -> dict:
     held = A.bulk_send_blockers(db, _config())
     if held:
         raise ValidationError(" ".join(held))
+    from . import broadcast as BC
+    stop = BC.blockers(db, batch_id)
+    if stop:
+        raise ValidationError("Not sent — " + " · ".join(stop))
     counts = {"sent": 0, "suppressed": 0, "failed": 0, **(json.loads(b["counts"]) if b["counts"] else {}),
               "state": "sending", "by": actor["id"], "why": None}
     with db:
@@ -905,9 +930,11 @@ def run_batch(db, batch_id: int, budget: int | None = None) -> dict:
                 if r["primary_owner_id"] else None
             who = owner or actor
             try:
+                own = json.loads(r["variables"]) if r.get("variables") else {}
+                own = {k: v for k, v in own.items() if str(v or "").strip()}
                 m = send(db, actor, contact_id=r["contact_id"], opportunity_id=r["opportunity_id"],
                          template_key=b_key(db, batch_id), variables={
-                             **variables, "name": (r["full_name"] or "there").split()[0],
+                             **variables, "name": (r["full_name"] or "there").split()[0], **own,
                              "sender": who["full_name"].split()[0],
                              "phone": W.direct_number(db, who["id"]) or "+91 86868 78090"},
                          batch_id=batch_id, system=True)

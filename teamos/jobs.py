@@ -184,7 +184,9 @@ def wa_templates_check(db, payload) -> str:
 
 @handler("batch_resume")
 def batch_resume(db, payload) -> str:
+    from .domain import broadcast as BC
     from .domain import inbox as I
+    BC.purge_uploads(db)
     return I.resume_batches(db)
 
 

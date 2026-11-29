@@ -5,7 +5,7 @@
 {% set sending = b.status == 'approved' and s.state in ('sending', 'waiting') %}
 <div class="ph"><div>
   <h1>{{ b.name }}</h1><div class="inline sub"><span class="badge {{ 'ok' if b.status == 'sent' else 'info' if b.status == 'approved' else 'grey' }}">{{ 'sending' if sending else b.status }}</span>
-  {{ AUDIENCES.get(aud.key, ['Group'])[0] }} · template "{{ t.name }}" ({{ t.category }}) · {{ '{:,}'.format(s.total) }} people</div></div></div>
+  {% if aud.key == 'upload' %}List: {{ aud.filename }} · {{ aud.tab }}{% else %}{{ AUDIENCES.get(aud.key, ['Group'])[0] }}{% endif %} · template "{{ t.name }}" ({{ t.category }}) · {{ '{:,}'.format(s.total) }} people</div></div></div>
 {% include "whatsapp/_nav.html" %}
 <div class="flash {{ 'ok' if wa.live else 'warn' }} small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
 {% if s.why %}<div class="flash warn small">{{ s.why }}</div>{% endif %}
@@ -28,6 +28,10 @@
 </div><div>
   <div class="card"><h2>Message</h2><div class="link-box">{{ t.body }}</div>
     <p class="small muted">{name}, {sender} and {phone} are filled for each person. Other values: {{ aud.variables or 'none' }}.</p></div>
+  <div class="card" id="checks"><h2>Meta pre-flight</h2>
+    <ul class="preflight">{% for c in checks %}<li class="{{ 'ok' if c.ok else 'bad' if c.ok is sameas false else 'warn' }}"><span>{{ '✅' if c.ok else '⛔' if c.ok is sameas false else '⚠️' }}</span><div><strong>{{ c.label }}</strong><div class="small">{{ c.detail }}</div></div></li>{% endfor %}</ul>
+    {% if checks|selectattr('ok', 'sameas', false)|list %}<p class="small unknown">Fix the ⛔ items first — this batch cannot be approved or sent until then, so Meta never refuses it.</p>{% endif %}
+  </div>
   <div class="card"><h2>Next step</h2>
     <p class="small">Estimated Meta charge: about <strong>₹{{ '{:,}'.format(s.cost) }}</strong> for {{ '{:,}'.format(s.eligible_now) }} people ({{ 'marketing' if t.category == 'marketing' else 'utility' }} rate; Meta bills it).<br>
       Daily limit: {% if s.cap %}{{ '{:,}'.format(s.cap) }} people a day — {{ '{:,}'.format(s.room_today) }} left today{% if s.days > 1 %}, so this batch takes about {{ s.days }} days and continues by itself{% endif %}{% else %}unlimited{% endif %}.</p>

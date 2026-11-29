@@ -1,32 +1,52 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
 {% block title %}Bulk messages{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>Bulk WhatsApp</h1><div class="sub">One message to a whole group — up to 10,000 people and more. Anyone drafts; a team lead or admin approves; consent is re-checked for every person at the moment of sending, and TeamOS keeps to Meta's daily limit by itself.</div></div></div>
+<div class="ph"><div><h1>Bulk WhatsApp</h1><div class="sub">One approved message to a whole group — chosen from TeamOS, or from your own Excel / Google Sheet. Anyone drafts; a team lead or admin approves; every person is checked against Meta's rules before anything goes out, and TeamOS keeps to Meta's daily limit by itself.</div></div></div>
 {% include "whatsapp/_nav.html" %}
 <div class="flash {{ 'ok' if wa.live else 'warn' }} small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
 {% include "inbox/_standing.html" %}
 
-<form method="post" class="card">{{ csrf() }}<h2>Draft a batch</h2>
+<form method="post" class="card" id="target">{{ csrf() }}<h2>1 · People in TeamOS</h2>
+  <input type="hidden" name="audience" value="custom">
+  <div class="field"><label>Type of prospect <span class="muted small">— tick one or more</span></label>
+    <div class="check-row">{% for k, l in TYPES.items() %}<label class="check"><input type="checkbox" name="f_kinds" value="{{ k }}" {{ 'checked' if k in (form.f_kinds or []) }}> {{ l }}</label>{% endfor %}</div></div>
+  <div class="field"><label>Status (salon owners / investors)</label>
+    <div class="check-row">{% for k, l in OPP_STATUSES.items() %}<label class="check"><input type="checkbox" name="f_statuses" value="{{ k }}" {{ 'checked' if k in (form.f_statuses or []) }}> {{ l }}</label>{% endfor %}
+      <span class="small muted">none ticked = active + on hold</span></div></div>
   <div class="form-grid">
-    <div class="field"><label>Name</label><input name="name" placeholder="e.g. Hyderabad investors — franchise invite" value="{{ form.name or '' }}"></div>
-    <div class="field"><label>Template</label><select name="template_key" id="tpl">{% for t in templates %}<option value="{{ t.key }}" data-fields="{{ t.fields|join(',') }}" {{ 'selected' if form.template_key == t.key }}>{{ t.name }}{{ ' — marketing' if t.category == 'marketing' }}</option>{% endfor %}</select></div>
-    <div class="field"><label>Who</label><select name="audience">{% for k, (label, _c) in AUDIENCES.items() %}<option value="{{ k }}" {{ 'selected' if (form.audience or 'custom') == k }}>{{ label }}</option>{% endfor %}</select></div>
-    <div class="field"><label>Side</label><select name="f_kind"><option value="">Both</option><option value="buyer" {{ 'selected' if form.f_kind == 'buyer' }}>Buyers / investors</option><option value="seller" {{ 'selected' if form.f_kind == 'seller' }}>Salon owners</option></select></div>
-    <div class="field"><label>Status</label><select name="f_status">{% for v, l in [('open', 'Open (active + on hold)'), ('active', 'Active'), ('holding', 'On hold / nurture'), ('closed', 'Closed (win-back)')] %}<option value="{{ v }}" {{ 'selected' if form.f_status == v }}>{{ l }}</option>{% endfor %}</select></div>
-    <div class="field"><label>Stages <span class="muted small">(optional, Ctrl-click for several)</span></label><select name="f_stages" multiple size="4">{% for k, l in stages %}<option value="{{ k }}" {{ 'selected' if k in (form.f_stages or []) }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Stages <span class="muted small">(optional · Ctrl/⌘-click for several)</span></label><select name="f_stages" multiple size="6">{% for k, l in stages %}<option value="{{ k }}" {{ 'selected' if k in (form.f_stages or []) }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Academy / job status <span class="muted small">(optional · none = all open)</span></label><select name="f_inq_statuses" multiple size="6">{% for k, l in inq_statuses %}<option value="{{ k }}" {{ 'selected' if k in (form.f_inq_statuses or []) }}>{{ l }}</option>{% endfor %}</select></div>
     <div class="field"><label>City</label><input name="f_city" value="{{ form.f_city or '' }}" placeholder="e.g. Hyderabad"></div>
     <div class="field"><label>Area contains</label><input name="f_locality" value="{{ form.f_locality or '' }}" placeholder="e.g. Kondapur"></div>
     <div class="field"><label>Lead temperature</label><select name="f_temperature"><option value="">Any</option>{% for v in ['hot', 'warm', 'normal', 'cold'] %}<option value="{{ v }}" {{ 'selected' if form.f_temperature == v }}>{{ v|capitalize }}</option>{% endfor %}</select></div>
     <div class="field"><label>Owner</label><select name="f_owner_id"><option value="">Anyone</option>{% for u in owners %}<option value="{{ u.id }}" {{ 'selected' if form.f_owner_id == u.id|string }}>{{ u.full_name }}</option>{% endfor %}</select></div>
     <div class="field"><label>Source</label><select name="f_source"><option value="">Any</option>{% for s in sources %}<option value="{{ s }}" {{ 'selected' if form.f_source == s }}>{{ s|replace('_', ' ') }}</option>{% endfor %}</select></div>
     <div class="field"><label>Not contacted for (days)</label><input type="number" min="0" name="f_idle_days" value="{{ form.f_idle_days or '' }}" placeholder="e.g. 30"></div>
+  </div>
+  {% if counted is not none %}<p class="flash ok small"><strong>{{ '{:,}'.format(counted) }} people</strong> match (before consent checks).</p>{% endif %}
+  <h3>Message</h3>
+  <div class="form-grid">
+    <div class="field"><label>Batch name</label><input name="name" placeholder="e.g. Hyderabad investors — franchise invite" value="{{ form.name or '' }}"></div>
+    <div class="field"><label>Approved template</label><select name="template_key" id="tpl">{% for t in templates %}<option value="{{ t.key }}" data-fields="{{ t.fields|join(',') }}" {{ 'selected' if form.template_key == t.key }}>{{ t.name }}{{ ' — marketing' if t.category == 'marketing' or t.meta_category == 'MARKETING' }}</option>{% endfor %}</select></div>
     <div class="field tplvar" data-var="area"><label>Area (shown in the message)</label><input name="var_area" value="{{ form.var_area or '' }}"></div>
     <div class="field tplvar" data-var="when"><label>When</label><input name="var_when" value="{{ form.var_when or '' }}"></div>
     <div class="field tplvar" data-var="expires"><label>Expires</label><input name="var_expires" value="{{ form.var_expires or '' }}"></div>
   </div>
-  {% if counted is not none %}<p class="flash ok small"><strong>{{ '{:,}'.format(counted) }} people</strong> match these filters (before consent checks).</p>{% endif %}
   <div class="inline"><button class="btn" name="action" value="count">🔢 Count people</button> <button class="btn primary" name="action" value="draft">Draft batch</button></div>
-  <p class="small muted">"Who" presets ignore the filters; choose <em>Choose with filters</em> to use them. {name}, {sender} (the person's owner) and {phone} (the owner's direct number) are filled for each person. Marketing templates only reach people who gave marketing consent (ticked on a call, or replied UPDATES); service templates need contact consent. Opted-out and do-not-contact people are always excluded.</p></form>
+  <p class="small muted">{name}, {sender} (each person's owner) and {phone} (the owner's direct number) are filled automatically. {% if wa.live %}Only templates Meta has approved with exactly this wording are listed.{% endif %} Templates Meta counts as marketing only reach people who agreed to updates; opted-out and do-not-contact people are always excluded.</p>
+</form>
+
+{% if can_upload %}
+<form method="post" action="{{ url_for('inbox.batch_upload') }}" enctype="multipart/form-data" class="card" id="upload">{{ csrf() }}
+  <h2>2 · A list from Excel or Google Sheets</h2>
+  <div class="form-grid">
+    <div class="field"><label>Excel / CSV file</label><input type="file" name="file" accept=".xlsx,.csv"></div>
+    <div class="field"><label>…or a Google Sheets link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url"></div>
+  </div>
+  <button class="btn primary">Next: choose the tab and columns →</button>
+  <p class="small muted">The Google Sheet must be shared as “Anyone with the link can view”. Next you pick the tab, the name and mobile columns, and which column fills each blank of the template. People already in TeamOS are matched by mobile — never duplicated.</p>
+</form>
+{% endif %}
 
 <div class="card flush"><div class="table-wrap"><table>
 <tr><th>Batch</th><th>Template</th><th>Status</th><th>By</th><th>Result</th></tr>

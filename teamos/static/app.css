@@ -1323,3 +1323,10 @@ html[data-theme="dark"] .wa-btn { background: #202c33; color: #53bdeb; }
 .wa-hub:hover { transform: translateY(-2px); }
 .wa-actions { flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .big-badge { font-size: 13px; padding: 6px 12px; align-self: flex-start; }
+
+/* Bulk: targeting checkboxes and Meta pre-flight */
+.check-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.preflight { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.preflight li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); }
+.preflight li.bad { border-color: var(--bad, #c0392b); }
+.preflight li > span { font-size: 16px; line-height: 1.2; }
