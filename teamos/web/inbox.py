@@ -4,16 +4,19 @@ import uuid
 
 from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, url_for)
 
-from .. import messaging
+from .. import audit, messaging
 from ..db import get_db
 from ..domain import broadcast as BC
+from ..domain import smart as SMART
+from ..domain import buyers as B
+from ..domain import sellers as S
 from ..domain import inbox as I
 from ..domain import reports as R
 from ..domain import tasks as I_T
 from ..domain.errors import ValidationError
 from ..permissions import user_can
 from ..security import login_required, require
-from ..timeutil import now_iso
+from ..timeutil import now_iso, parse_local_input
 from .sellers import _active_users
 
 bp = Blueprint("inbox", __name__, url_prefix="/inbox")
@@ -253,6 +256,15 @@ def batches():
     db = get_db()
     I.ensure_templates(db)
     form, counted = {}, None
+    if request.method == "GET" and request.args.get("prefill"):
+        a = request.args
+        form = {k: v for k, v in a.items()}
+        for k in ("f_stages", "f_kinds", "f_statuses", "f_inq_statuses"):
+            form[k] = a.getlist(k)
+        counted = I.audience_count(db, "custom", {"kinds": a.getlist("f_kinds"), "statuses": a.getlist("f_statuses"),
+                                                  "stages": a.getlist("f_stages"),
+                                                  "inq_statuses": a.getlist("f_inq_statuses"),
+                                                  "idle_days": a.get("f_idle_days")})
     if request.method == "POST":
         f = request.form
         form = {k: v for k, v in f.items()}
@@ -279,21 +291,29 @@ def batches():
                 flash(_msg(e), "error")
     rows = db.all("SELECT b.*, u.full_name AS by_name, a.full_name AS approver_name FROM batches b LEFT JOIN users u ON "
                   "u.id = b.created_by LEFT JOIN users a ON a.id = b.approved_by ORDER BY b.id DESC")
+    stats = BC.list_stats(db, [r["id"] for r in rows[:50]])
     for r in rows:
         r["counts_d"] = json.loads(r["counts"]) if r["counts"] else None
+        r["stats"] = stats.get(r["id"])
     templates = [t for t in I.usable_templates(db, messaging.whatsapp_status(current_app.config)["live"])
                  if I.batch_allowed(t)]
     for t in templates:
         t["fields"] = [p for p in messaging.placeholders(t["body"]) if p not in ("name", "sender")]
-    from ..domain import buyers as B
-    from ..domain import sellers as S
     stages = list(dict.fromkeys([(k, "Owner · " + v) for k, v in S.STAGE_LABELS.items()]
                                 + [(k, "Buyer · " + v) for k, v in B.STAGE_LABELS.items()]))
     from ..domain import inquiries as IQ
     inq_statuses = list(dict.fromkeys([(k, ("Academy · " if kind == "academy" else "Job · ") + v)
                                        for kind, sts in IQ.STATUSES.items() for k, v in sts]))
+    pick_groups = [("seller", "Salon owner stages", [("seller:" + k, v) for k, v in S.STAGES + S.HOLDING], "f_stages"),
+                   ("buyer", "Investor / buyer stages", [("buyer:" + k, v) for k, v in B.STAGES + B.HOLDING],
+                    "f_stages"),
+                   ("academy", "Academy statuses", [("academy:" + k, v) for k, v in IQ.STATUSES["academy"]],
+                    "f_inq_statuses"),
+                   ("job", "Job seeker statuses", [("job:" + k, v) for k, v in IQ.STATUSES["job"]], "f_inq_statuses")]
     return render_template("inbox/batches.html", rows=rows, templates=templates, AUDIENCES=I.AUDIENCES,
                            TYPES=BC.TYPES, OPP_STATUSES=BC.OPP_STATUSES, inq_statuses=inq_statuses,
+                           pick_groups=pick_groups,
+                           ideas=SMART.broadcast_ideas(db),
                            can_upload=user_can(db, g.user, "crm.assign"),
                            wa=messaging.whatsapp_status(current_app.config), form=form, counted=counted,
                            st=messaging.standing(db), stages=stages,
@@ -301,6 +321,20 @@ def batches():
                                          "ORDER BY full_name"),
                            sources=[r["source"] for r in db.all("SELECT DISTINCT source FROM opportunities WHERE "
                                                                 "source IS NOT NULL ORDER BY source")])
+
+
+@bp.route("/batches/count")
+@require("crm.view")
+def batch_count():
+    """Live count while someone ticks types / stages on the bulk page."""
+    a = request.args
+    n = I.audience_count(get_db(), "custom", {"kinds": a.getlist("f_kinds"), "statuses": a.getlist("f_statuses"),
+                                              "stages": a.getlist("f_stages"), "inq_statuses": a.getlist("f_inq_statuses"),
+                                              "city": a.get("f_city"), "locality": a.get("f_locality"),
+                                              "source": a.get("f_source"), "owner_id": a.get("f_owner_id"),
+                                              "temperature": a.get("f_temperature"), "idle_days": a.get("f_idle_days")})
+    from flask import jsonify
+    return jsonify({"n": n})
 
 
 @bp.route("/batches/upload", methods=["POST"])
@@ -315,9 +349,8 @@ def batch_upload():
         else:
             uid = BC.upload_link(db, g.user, request.form.get("link"))
         return redirect(url_for("inbox.batch_columns", uid=uid))
-    except ValidationError as e:
-        flash(_msg(e), "error")
-        return redirect(url_for("inbox.batches") + "#upload")
+    except ValidationError as e:                   # shown inside the upload card, where the person is looking
+        return redirect(url_for("inbox.batches", upload_error=_msg(e)[:300]) + "#upload")
 
 
 @bp.route("/batches/upload/<int:uid>", methods=["GET", "POST"])
@@ -370,6 +403,23 @@ def batch(batch_id):
                     flash(f"{c.get('sent', 0)} sent so far. {c.get('why')}", "warn")
                 else:
                     flash("Sending started in the background — you can leave this page. Refresh to see progress.", "ok")
+            elif request.form.get("action") == "test":
+                BC.test_send(db, g.user, batch_id)
+                flash("Test sent to your WhatsApp — check how it looks before sending to everyone.", "ok")
+            elif request.form.get("action") == "schedule":
+                when = parse_local_input(request.form.get("at"))
+                if not when:
+                    raise ValidationError({"at": "Choose the date and time to send."})
+                BC.schedule(db, g.user, batch_id, when)
+                flash("Scheduled — it starts by itself at that time (within 10 minutes).", "ok")
+            elif request.form.get("action") == "unschedule":
+                BC.schedule(db, g.user, batch_id, None)
+                flash("Schedule cancelled — the batch is approved and waiting.", "ok")
+            elif request.form.get("action") == "retarget":
+                nid = BC.retarget(db, g.user, batch_id, request.form.get("segment"), request.form.get("template_key"),
+                                  request.form.get("name"))
+                flash("New draft batch made for that group — check it, then it is approved as usual.", "ok")
+                return redirect(url_for("inbox.batch", batch_id=nid))
             elif request.form.get("action") == "cancel" and b["status"] in ("draft", "approved"):
                 if b["created_by"] != g.user["id"] and not user_can(db, g.user, "crm.assign"):
                     abort(403)
@@ -379,11 +429,32 @@ def batch(batch_id):
             flash(_msg(e), "error")
         return redirect(url_for("inbox.batch", batch_id=batch_id))
     t = I.template(db, b["template_key"])
-    rows = I.batch_preview(db, batch_id)
-    return render_template("inbox/batch.html", b=b, t=t, rows=rows, aud=json.loads(b["audience"]), AUDIENCES=I.AUDIENCES,
+    counts = json.loads(b["counts"]) if b["counts"] else {}
+    started = b["status"] == "sent" or counts.get("state") in ("sending", "waiting", "done")
+    show = request.args.get("show") if request.args.get("show") in BC.SEGMENTS else "all"
+    live = messaging.whatsapp_status(current_app.config)["live"]
+    return render_template("inbox/batch.html", b=b, t=t, rows=I.batch_preview(db, batch_id) if not started else [],
+                           results=BC.results(db, batch_id, show) if started else [], show=show,
+                           SEGMENTS=BC.SEGMENTS, seg=BC.segment_counts(db, batch_id) if started else {},
+                           sample=BC.sample(db, batch_id) if not started else None,
+                           retarget_templates=[x for x in I.usable_templates(db, live) if I.batch_allowed(x)],
+                           my_number=db.scalar("SELECT wa_number FROM users WHERE id = ?", (g.user["id"],)),
+                           aud=json.loads(b["audience"]), AUDIENCES=I.AUDIENCES,
                            s=I.batch_summary(db, batch_id), checks=BC.preflight(db, batch_id),
                            can_approve=user_can(db, g.user, "crm.assign"), wa=messaging.whatsapp_status(current_app.config),
-                           counts=json.loads(b["counts"]) if b["counts"] else None)
+                           counts=counts)
+
+
+@bp.route("/batches/<int:batch_id>/results.csv")
+@require("crm.assign")
+def batch_csv(batch_id):
+    db = get_db()
+    b = db.one("SELECT name FROM batches WHERE id = ?", (batch_id,))
+    if not b:
+        abort(404)
+    audit.record(db, g.user["id"], "batch.export", "batch", batch_id, {})
+    return Response(BC.export_csv(db, batch_id), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename=batch-{batch_id}-results.csv"})
 
 
 # -- Webhook (provider → us). Public, but every POST must carry a valid signature. -------------------
@@ -443,7 +514,18 @@ def _quick_messages_helper():
         return {"items": Q.suggest(db, g.user, opp_id, outcome),
                 "sending_from": I.number_label(db, I.sender_number(db, g.user)),
                 "test_only": not messaging.whatsapp_status(current_app.config)["live"]}
-    return {"quick_messages": quick_messages}
+    def smart_next(opp_id):
+        from ..domain import smart as SM
+        if not g.get("user") or not user_can(get_db(), g.user, "crm.view"):
+            return []
+        return SM.next_steps(get_db(), opp_id)
+
+    def smart_for_me():
+        from ..domain import smart as SM
+        if not g.get("user"):
+            return []
+        return SM.for_user(get_db(), g.user["id"])
+    return {"quick_messages": quick_messages, "smart_next": smart_next, "smart_for_me": smart_for_me}
 
 
 @bp.route("/quick/<int:opp_id>", methods=["POST"])

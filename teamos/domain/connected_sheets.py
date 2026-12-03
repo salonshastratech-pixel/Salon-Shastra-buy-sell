@@ -19,9 +19,9 @@ from . import smart_import as SI
 from . import tasks as T
 from .errors import PermissionDenied, ValidationError
 
-GSHEET = re.compile(r"docs\.google\.com/spreadsheets/d/([A-Za-z0-9_\-]{20,})")
+GSHEET = re.compile(r"docs\.google\.com/spreadsheets/(?:u/\d+/)?d/([A-Za-z0-9_\-]{20,})")  # /u/1/ = 2nd Google account
 # Excel / CSV files kept in Google Drive (uploaded as .xlsx, not converted to Google Sheets)
-DRIVE = re.compile(r"drive\.google\.com/(?:file/d/|open\?(?:[^#\s]*&)?id=|uc\?(?:[^#\s]*&)?id=)([A-Za-z0-9_\-]{20,})")
+DRIVE = re.compile(r"drive\.google\.com/(?:file/(?:u/\d+/)?d/|open\?(?:[^#\s]*&)?id=|uc\?(?:[^#\s]*&)?id=)([A-Za-z0-9_\-]{20,})")
 LINK_HELP = ("Paste a Google Sheets link (docs.google.com/spreadsheets/…) or a Google Drive file link "
              "(drive.google.com/file/d/…) of an Excel or CSV file.")
 MAX_BYTES = 8 * 1024 * 1024

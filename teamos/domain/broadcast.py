@@ -34,9 +34,17 @@ def inquiry_where(filters: dict) -> tuple[str, list] | None:
         return None
     w, p = ["i.kind IN (" + ",".join("?" * len(kinds)) + ")"], list(kinds)
     st = [s for s in (filters.get("inq_statuses") or []) if s]
-    if st:
-        w.append("i.status IN (" + ",".join("?" * len(st)) + ")")
-        p += st
+    plain = [s for s in st if ":" not in s]
+    pairs = [s.split(":", 1) for s in st if ":" in s]
+    if plain or pairs:
+        parts = []
+        if plain:
+            parts.append("i.status IN (" + ",".join("?" * len(plain)) + ")")
+            p += plain
+        for kind, status in pairs:
+            parts.append("(i.kind = ? AND i.status = ?)")
+            p += [kind, status]
+        w.append("(" + " OR ".join(parts) + ")")
     else:
         w.append("i.status NOT IN ('closed', 'not_interested', 'not_suitable')")
     if (filters.get("city") or "").strip():
@@ -348,3 +356,197 @@ def preflight(db, batch_id: int) -> list[dict]:
 
 def blockers(db, batch_id: int) -> list[str]:
     return [f"{x['label']}: {x['detail']}" for x in preflight(db, batch_id) if x["ok"] is False]
+
+
+# -- before sending: what a real person sees, and a test to your own phone --------------------------------
+def sample(db, batch_id: int) -> dict | None:
+    """The message exactly as the first person who can receive it will see it."""
+    from . import inbox as I
+    from . import wa_auto as W
+    b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
+    t = I.template(db, b["template_key"])
+    if not t:
+        return None
+    cat = "marketing" if t["category"] == "marketing" or t.get("meta_category") == "MARKETING" else t["category"]
+    rows = db.all("SELECT r.*, c.full_name, o.primary_owner_id FROM batch_recipients r JOIN contacts c ON "
+                  "c.id = r.contact_id LEFT JOIN opportunities o ON o.id = r.opportunity_id WHERE r.batch_id = ? AND "
+                  "r.status = 'pending' ORDER BY r.id LIMIT 25", (batch_id,))
+    pick = next((r for r in rows if not I.check_send(db, None, r["contact_id"], cat)[0]), rows[0] if rows else None)
+    if not pick:
+        return None
+    owner = db.one("SELECT id, full_name FROM users WHERE id = ?", (pick["primary_owner_id"],)) \
+        if pick["primary_owner_id"] else None
+    who = owner or db.one("SELECT id, full_name FROM users WHERE id = ?", (b["created_by"],))
+    v = {**json.loads(b["audience"]).get("variables", {}), "name": (pick["full_name"] or "there").split()[0],
+         "sender": who["full_name"].split()[0] if who else "Salon Shastra",
+         "phone": (W.direct_number(db, who["id"]) if who else None) or W.COMPANY_NUMBER}
+    v.update({k: x for k, x in json.loads(pick.get("variables") or "{}").items() if str(x or "").strip()})
+    return {"to": pick["full_name"], "text": messaging.render(t["body"], v), "variables": v}
+
+
+def test_send(db, actor, batch_id: int) -> dict:
+    """Send the batch's message to the admin's own WhatsApp number (Users / WhatsApp → team numbers)."""
+    from . import inbox as I
+    from .. import meta_templates as MT
+    if not user_can(db, actor, "crm.assign"):
+        raise PermissionDenied("crm.assign")
+    mine = db.scalar("SELECT wa_number FROM users WHERE id = ?", (actor["id"],))
+    if not mine:
+        raise ValidationError({"test": "Add your own WhatsApp number in Tools & admin → WhatsApp → Team WhatsApp "
+                                       "numbers, then try again."})
+    b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
+    t = I.template(db, b["template_key"])
+    sm = sample(db, batch_id) or {"variables": {}}
+    v = sm["variables"]
+    live = messaging.whatsapp_status(I._config())["live"]
+    if live and not (t["status"] == "provider_approved" and t.get("meta_status") == "APPROVED"):
+        raise ValidationError({"test": "This template is not approved by Meta yet, so it cannot be sent."})
+    prov = messaging.provider(I._config())
+    res = prov.send(mine, messaging.render(t["body"], v), t["key"],
+                    template_name=t["provider_name"] or MT.meta_name(t["key"]), language=t["language"] or "en",
+                    params=[MT.clean_param(v.get(x, "")) for x in messaging.ordered_placeholders(t["body"])])
+    audit.record(db, actor["id"], "batch.test_send", "batch", batch_id, {"status": res.get("status")})
+    if res.get("status") == "failed":
+        raise ValidationError({"test": "Meta did not accept the test: " + (res.get("detail") or "")[:200]})
+    return res
+
+
+# -- schedule ----------------------------------------------------------------------------------------
+def schedule(db, actor, batch_id: int, when_iso: str | None) -> None:
+    """Send an approved batch at a set time (the 10-minute job starts it). None cancels the schedule."""
+    from . import inbox as I
+    if not user_can(db, actor, "crm.assign"):
+        raise PermissionDenied("crm.assign")
+    b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
+    if not b or b["status"] != "approved":
+        raise ValidationError({"schedule": "Approve the batch first."})
+    counts = json.loads(b["counts"]) if b["counts"] else {}
+    if counts.get("state") in ("sending", "waiting"):
+        raise ValidationError({"schedule": "This batch is already sending."})
+    if when_iso:
+        if when_iso <= now_iso():
+            raise ValidationError({"schedule": "Choose a time in the future."})
+        stop = blockers(db, batch_id)
+        if stop:
+            raise ValidationError({"schedule": "Not scheduled — " + " · ".join(stop)})
+        counts.update(state="scheduled", at=when_iso, by=actor["id"], why=None)
+    else:
+        for k in ("state", "at"):
+            counts.pop(k, None)
+    with db:
+        db.update("batches", batch_id, {"counts": json.dumps(counts), "updated_at": now_iso()})
+        audit.record(db, actor["id"], "batch.scheduled", "batch", batch_id, {"at": when_iso})
+
+
+def start_due(db) -> str:
+    """Scheduled batches whose time has come start sending (called by the 10-minute job)."""
+    from . import inbox as I
+    started = []
+    for b in db.all("SELECT * FROM batches WHERE status = 'approved' AND counts IS NOT NULL"):
+        c = json.loads(b["counts"] or "{}")
+        if c.get("state") == "scheduled" and (c.get("at") or "9999") <= now_iso():
+            actor = db.one("SELECT * FROM users WHERE id = ?", (c.get("by"),))
+            try:
+                c.pop("state", None)
+                db.update("batches", b["id"], {"counts": json.dumps(c)})
+                I.send_batch(db, actor, b["id"])
+                started.append(f"#{b['id']}")
+            except ValidationError as e:
+                c.update(state="scheduled_failed", why=" ".join(str(x) for x in e.errors.values())[:300])
+                db.update("batches", b["id"], {"counts": json.dumps(c), "updated_at": now_iso()})
+                if actor:
+                    from . import tasks as T
+                    T.notify(db, actor["id"], "system", f"Scheduled WhatsApp batch “{b['name']}” did not start: "
+                             + c["why"][:200], f"/inbox/batches/{b['id']}")
+    return ("started " + ", ".join(started)) if started else ""
+
+
+# -- results: who got it, who read, who replied — and sending again to a slice ------------------------------
+SEGMENTS = {"all": "Everyone", "delivered": "Delivered", "read": "Read", "not_read": "Sent but not read",
+            "replied": "Replied", "not_replied": "Sent, no reply", "failed": "Failed", "skipped": "Skipped"}
+_REPLIED = ("EXISTS (SELECT 1 FROM messages i WHERE i.conversation_id = m.conversation_id AND i.direction = 'in' "
+            "AND i.created_at >= m.created_at)")
+_SEG_SQL = {"all": "1 = 1", "delivered": "m.status IN ('delivered', 'read')", "read": "m.status = 'read'",
+            "not_read": "r.status = 'sent' AND COALESCE(m.status, '') <> 'read'", "replied": _REPLIED,
+            "not_replied": "r.status = 'sent' AND m.id IS NOT NULL AND NOT " + _REPLIED,
+            "failed": "(r.status = 'failed' OR m.status = 'failed')", "skipped": "r.status = 'suppressed'"}
+
+
+def results(db, batch_id: int, segment: str = "all", limit: int | None = 300) -> list[dict]:
+    seg = _SEG_SQL.get(segment, "1 = 1")
+    rows = db.all("SELECT r.id, r.status AS r_status, r.reason, c.full_name, c.phone_normalized, m.status AS m_status, "
+                  "m.created_at AS sent_at, m.status_at, m.error, " + _REPLIED.replace("EXISTS", "CASE WHEN EXISTS")
+                  + " THEN 1 ELSE 0 END AS replied FROM batch_recipients r JOIN contacts c ON c.id = r.contact_id "
+                  "LEFT JOIN messages m ON m.id = r.message_id WHERE r.batch_id = ? AND " + seg +
+                  " ORDER BY r.id" + (f" LIMIT {int(limit)}" if limit else ""), (batch_id,))
+    for r in rows:
+        r["state"] = ("replied" if r["replied"] else r["m_status"] if r["m_status"] in ("read", "delivered", "failed")
+                      else "sent" if r["r_status"] == "sent" else "skipped" if r["r_status"] == "suppressed"
+                      else r["r_status"])
+    return rows
+
+
+def segment_counts(db, batch_id: int) -> dict:
+    return {k: db.scalar("SELECT COUNT(*) FROM batch_recipients r LEFT JOIN messages m ON m.id = r.message_id "
+                         "WHERE r.batch_id = ? AND " + sql, (batch_id,)) for k, sql in _SEG_SQL.items()}
+
+
+def export_csv(db, batch_id: int) -> str:
+    import csv
+    import io
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Name", "Mobile", "Result", "Sent at", "Last update", "Note"])
+    for r in results(db, batch_id, "all", limit=None):
+        w.writerow([r["full_name"], r["phone_normalized"], r["state"], r["sent_at"] or "", r["status_at"] or "",
+                    r["error"] or r["reason"] or ""])
+    return out.getvalue()
+
+
+def retarget(db, actor, batch_id: int, segment: str, template_key: str, name: str | None) -> int:
+    """A new draft batch for one slice of this one (e.g. sent but not read) — with any approved template."""
+    from . import inbox as I
+    if not user_can(db, actor, "crm.log_activity"):
+        raise PermissionDenied("crm.log_activity")
+    if segment not in SEGMENTS or segment == "all":
+        raise ValidationError({"segment": "Choose who to send to again."})
+    b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
+    t = I.template(db, template_key or "")
+    if not b or not t or not I.batch_allowed(t):
+        raise ValidationError({"template": "Choose a template that can go to a group."})
+    old = json.loads(b["audience"])
+    variables = old.get("variables", {}) if template_key == b["template_key"] else {}
+    probs = I.template_problems(t, {**variables, "name": "x", "sender": "x", "phone": "x"},
+                                messaging.whatsapp_status(I._config())["live"])
+    if probs:
+        raise ValidationError({"template": "; ".join(probs) + " — send the same template again, or one without "
+                                                               "extra blanks."})
+    now = now_iso()
+    with db:
+        nid = db.insert("batches", {"name": (name or f"{b['name']} · {SEGMENTS[segment].lower()}")[:120],
+                                    "template_key": t["key"],
+                                    "audience": json.dumps({"key": "retarget", "from_batch": batch_id,
+                                                            "segment": segment, "variables": variables}),
+                                    "status": "draft", "created_by": actor["id"], "created_at": now, "updated_at": now})
+        db.execute("INSERT INTO batch_recipients (batch_id, contact_id, opportunity_id, variables) SELECT ?, "
+                   "r.contact_id, r.opportunity_id, r.variables FROM batch_recipients r LEFT JOIN messages m ON "
+                   "m.id = r.message_id WHERE r.batch_id = ? AND " + _SEG_SQL[segment], (nid, batch_id))
+        n = db.scalar("SELECT COUNT(*) FROM batch_recipients WHERE batch_id = ?", (nid,))
+        if not n:
+            raise ValidationError({"segment": "Nobody in that group."})
+        audit.record(db, actor["id"], "batch.retarget", "batch", nid, {"from": batch_id, "segment": segment,
+                                                                        "people": n})
+    return nid
+
+
+def list_stats(db, batch_ids: list[int]) -> dict:
+    """Delivery / read / reply rates for the batch list."""
+    out = {}
+    for bid in batch_ids:
+        c = segment_counts(db, bid)
+        sent = db.scalar("SELECT COUNT(*) FROM batch_recipients WHERE batch_id = ? AND status IN ('sent', 'failed')",
+                         (bid,)) or 0
+        out[bid] = {"sent": sent, "delivered": round(100 * c["delivered"] / sent) if sent else None,
+                    "read": round(100 * c["read"] / sent) if sent else None,
+                    "replied": round(100 * c["replied"] / sent) if sent else None}
+    return out

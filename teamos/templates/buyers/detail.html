@@ -76,6 +76,7 @@
       </form>{% endif %}
     </div>
 
+    {% with items = smart_next(opp.id), title = 'Suggested next steps' %}{% include "smart/_next_steps.html" %}{% endwith %}
     {% include "inbox/_quick_messages.html" %}
     {% include "matches/_unblock_card.html" %}
 

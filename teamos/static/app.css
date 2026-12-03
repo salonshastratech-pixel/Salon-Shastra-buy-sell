@@ -1330,3 +1330,40 @@ html[data-theme="dark"] .wa-btn { background: #202c33; color: #53bdeb; }
 .preflight li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); }
 .preflight li.bad { border-color: var(--bad, #c0392b); }
 .preflight li > span { font-size: 16px; line-height: 1.2; }
+
+/* Broadcast results */
+.seg-tabs { flex-wrap: wrap; padding: 0 12px; }
+.seg-tabs a .muted { font-size: 11px; margin-left: 2px; }
+.schedule-form { gap: 6px; margin-left: 6px; }
+
+/* Smart suggestions */
+.smart-card { border-left: 4px solid var(--primary); }
+.smart-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.smart-list li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; background: var(--surface); }
+.smart-list li.lvl-1 { font-weight: 600; }
+.smart-list .smart-icon { flex: none; }
+.smart-list a { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.smart-list a:hover { text-decoration: underline; }
+.idea-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.idea { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.idea-count { font-size: 20px; font-weight: 700; }
+.idea .btn { align-self: flex-start; }
+
+/* My Day: one line of what needs you */
+.day-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.day-chip { display: inline-flex; gap: 6px; align-items: baseline; padding: 6px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 14px; }
+.day-chip b { font-size: 16px; }
+.day-chip.bad { border-color: var(--bad, #c0392b); color: var(--bad, #c0392b); }
+.day-chip.hot { border-color: var(--primary); }
+.day-chip.ok { opacity: .85; }
+.numbers-card .targets { margin-bottom: 8px; }
+.team-today { margin-top: 16px; }
+
+/* Bulk: tick-box chips per vertical */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; cursor: pointer; background: var(--surface); }
+.chip:has(input:checked) { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, var(--surface)); }
+.chip input { margin: 0; }
+.pick-group[hidden] { display: none; }
+.live-count { margin: 8px 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--surface); border: 1px dashed var(--line); }
+.live-count strong { font-size: 17px; }

@@ -169,3 +169,86 @@ def test_a_template_meta_calls_marketing_reaches_only_people_who_agreed_to_updat
     admin.post(f"/inbox/batches/{bid}", {"action": "send"})
     assert [m["body"].split(",")[0] for m in db.all("SELECT body FROM messages WHERE batch_id = ?", (bid,))] == \
         ["Hello Updates"]
+
+
+def test_google_sheet_link_from_a_second_google_account_works(app, db, login, monkeypatch):
+    from teamos.domain import connected_sheets as CS
+    seen = []
+    monkeypatch.setattr(CS, "_download", lambda u: (seen.append(u) or (b"Name,Mobile\nAsha,9300660090\n", "text/csv")))
+    admin = login("admin@t.test")
+    r = admin.post("/inbox/batches/upload", {"link": "https://docs.google.com/spreadsheets/u/1/d/"
+                                                     "1BiGuDa3Vm3LQmc4S3_qsXYZabcdefgh12345/edit#gid=0"})
+    assert "/batches/upload/" in r.headers["Location"] and "1BiGuDa3Vm3LQmc4S3_qsXYZabcdefgh12345" in seen[0]
+    bad = admin.post("/inbox/batches/upload", {"link": "https://example.com/not-a-sheet"}, follow_redirects=True)
+    page = bad.data.decode()
+    assert "Paste a Google Sheets link" in page.split('id="upload"', 1)[1]           # the error is inside the card
+
+
+def _sent_batch(app, db, login, n=3):
+    for i in range(n):
+        _buyer(db, f"93006601{i:02d}", f"Person {i}")
+    admin = login("admin@t.test")
+    bid = _draft(admin, f_kinds=["buyer"], template_key="enquiry_ack")
+    return admin, bid
+
+
+def test_preview_test_send_and_schedule(app, db, login):
+    admin, bid = _sent_batch(app, db, login)
+    page = admin.get(f"/inbox/batches/{bid}").data.decode()
+    assert "Exactly as <strong>Person" in page and "Hello Person" in page
+    r = admin.post(f"/inbox/batches/{bid}", {"action": "test"}, follow_redirects=True).data.decode()
+    assert "Add your own WhatsApp number" in r                                        # admin has no number yet
+    db.execute("UPDATE users SET wa_number = '+919000000001' WHERE email = 'admin@t.test'")
+    r = admin.post(f"/inbox/batches/{bid}", {"action": "test"}, follow_redirects=True).data.decode()
+    assert "Test sent to your WhatsApp" in r
+    assert db.scalar("SELECT COUNT(*) FROM messages WHERE batch_id = ?", (bid,)) == 0  # a test is not a send
+    admin.post(f"/inbox/batches/{bid}", {"action": "approve"})
+    admin.post(f"/inbox/batches/{bid}", {"action": "schedule", "at": "2030-01-05T10:30"})
+    assert "Scheduled for" in admin.get(f"/inbox/batches/{bid}").data.decode()
+    from teamos.domain import broadcast as BCm
+    with app.test_request_context():
+        assert BCm.start_due(db) == ""                                                # not yet
+        db.execute("UPDATE batches SET counts = ? WHERE id = ?",
+                   (json.dumps({"state": "scheduled", "at": "2020-01-01T00:00:00Z",
+                                "by": user(db, "admin@t.test")["id"]}), bid))
+        assert "#" in BCm.start_due(db)
+    assert db.scalar("SELECT COUNT(*) FROM messages WHERE batch_id = ?", (bid,)) == 3
+
+
+def test_results_filters_csv_and_retarget(app, db, login):
+    admin, bid = _sent_batch(app, db, login)
+    admin.post(f"/inbox/batches/{bid}", {"action": "approve"})
+    admin.post(f"/inbox/batches/{bid}", {"action": "send"})
+    msgs = db.all("SELECT * FROM messages WHERE batch_id = ? ORDER BY id", (bid,))
+    with app.test_request_context():
+        I.apply_status(db, msgs[0]["provider_message_id"], "read")
+        I.apply_status(db, msgs[1]["provider_message_id"], "delivered")
+        I.record_inbound(db, db.scalar("SELECT phone FROM conversations WHERE id = ?",
+                                       (msgs[0]["conversation_id"],)).lstrip("+"), "Yes interested", "wamid.rt1")
+    seg = BC.segment_counts(db, bid)
+    assert seg["read"] == 1 and seg["delivered"] == 2 and seg["replied"] == 1 and seg["not_read"] == 2
+    page = admin.get(f"/inbox/batches/{bid}?show=not_read").data.decode()
+    assert "Sent but not read" in page and page.count("✓✓ delivered") + page.count("✓ sent") == 2
+    csv = admin.get(f"/inbox/batches/{bid}/results.csv")
+    assert csv.mimetype == "text/csv" and "replied" in csv.data.decode() and csv.data.decode().count("\n") == 4
+    r = admin.post(f"/inbox/batches/{bid}", {"action": "retarget", "segment": "not_read", "template_key": "enquiry_ack"})
+    nid = int(r.headers["Location"].rstrip("/").split("/")[-1])
+    assert nid != bid and db.scalar("SELECT COUNT(*) FROM batch_recipients WHERE batch_id = ?", (nid,)) == 2
+    assert db.scalar("SELECT status FROM batches WHERE id = ?", (nid,)) == "draft"
+    lst = admin.get("/inbox/batches").data.decode()
+    assert "Replied" in lst and "33%" in lst                                          # 1 of 3 read / replied
+
+
+def test_stages_are_picked_per_vertical_and_the_count_is_live(app, db, login):
+    from test_matching import seller
+    b1 = _buyer(db, "9300660120", "Inv Connected")
+    db.execute("UPDATE opportunities SET stage = 'connected' WHERE id = ?", (b1,))
+    s1 = seller(db, phone="9300660121", salon="Owner Connected")
+    db.execute("UPDATE opportunities SET stage = 'connected', status = 'active' WHERE id = ?", (s1,))
+    admin = login("admin@t.test")
+    r = admin.get("/inbox/batches/count?f_kinds=buyer&f_kinds=seller&f_stages=buyer:connected")
+    assert r.get_json() == {"n": 1}                                   # the salon owner at "connected" is not included
+    assert admin.get("/inbox/batches/count?f_kinds=buyer&f_kinds=seller&f_stages=buyer:connected"
+                     "&f_stages=seller:connected").get_json() == {"n": 2}
+    page = admin.get("/inbox/batches").data.decode()
+    assert 'value="seller:connected"' in page and 'value="academy:new"' in page and "data-live-count" in page

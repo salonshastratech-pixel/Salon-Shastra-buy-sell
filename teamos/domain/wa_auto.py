@@ -47,7 +47,9 @@ MAX_FORM_REMINDERS = 3
 SKIP_AT_STAGE = {"form", "enquiry_ack", "callback_request", "call_thanks_seller", "call_thanks_buyer", "visit_confirm",
                  "incomplete_form"}   # handled by the call / welcome / reminder messages instead
 REPEAT_HOURS = {"callback_request": 20, "callback_confirm": 2, "next_steps": 72, "visit_confirm": 20,
-                "incomplete_form": 44, "enquiry_ack": 24 * 365, "deep_form_link": 44}
+                "incomplete_form": 44, "enquiry_ack": 24 * 365, "deep_form_link": 44,
+                "visit_booked_direct": 2, "visit_missed_direct": 20, "interview_booked_direct": 2,
+                "demo_booked_direct": 2, "closed_won_direct": 24 * 365, "buyer_interest_direct": 24 * 7}
 DEFAULT_REPEAT_H = 24 * 30   # thank-you and stage messages: once a month at most
 NEW_LEAD_WINDOW_H = 14       # welcome only leads that arrived recently (never the old imported list)
 
@@ -265,11 +267,17 @@ def _stage_vars(db, opp) -> dict:
     return {"area": Q._area(db, opp["id"]) or "your preferred areas"}
 
 
+CLOSING = {"closed_lost": ["closed_thanks_direct"], "withdrawn": ["closed_thanks_direct"],
+           "closed_won": ["closed_won_direct"]}       # never for unqualified / do-not-contact
+
+
 def stage_changed(db, actor: dict, opp_id: int, to: str) -> dict:
     """Called after a stage change was saved."""
     if not enabled(db, STAGE):
         return {"status": "off"}
     opp = _opp(db, opp_id)
+    if opp and to in CLOSING and not opp["do_not_contact"]:
+        return _send(db, responsible(db, opp, actor) or actor, opp, CLOSING[to])
     keys = _stage_messages().get((opp or {}).get("kind"), {}).get(to)
     if not opp or not keys or opp["status"] == "closed" or opp["do_not_contact"]:
         return {"status": "skipped"}
@@ -367,3 +375,93 @@ def flash_text(r: dict) -> tuple[str, str] | None:
     if r.get("status") in ("blocked", "failed"):
         return (f"Automatic WhatsApp not sent ({r.get('label', 'message')}): {r.get('why')}", "warn")
     return None
+
+
+# -- events beyond stages: inquiries, visits, deals ------------------------------------------------------------
+INQUIRY_MESSAGES = {("job", "screened"): ["shortlisted_job_direct"], ("job", "interview"): ["interview_booked_direct"],
+                    ("academy", "demo"): ["demo_booked_direct"], ("academy", "enrolled"): ["enrolled_welcome_direct"],
+                    ("job", "not_interested"): ["closed_thanks_direct"], ("academy", "not_interested"):
+                    ["closed_thanks_direct"]}
+NEEDS_WHEN = {"interview_booked_direct", "demo_booked_direct", "visit_booked_direct", "visit_missed_direct"}
+
+
+def _inquiry_target(db, inq: dict, who: dict | None) -> dict:
+    """An academy / job inquiry as a message target: their contact (made once), with contact consent — they wrote or
+    called us themselves. A refusal (STOP, do-not-contact) is never overridden."""
+    from . import broadcast as BC
+    cid = BC.contact_for(db, inq["phone_normalized"], inq["full_name"], who, inq.get("city"))
+    BC.grant(db, cid, "service_contact", f"inquiry:{inq['kind']}:{inq.get('source') or 'other'}", who,
+             f"{inq.get('ref_code') or 'Inquiry'} — they contacted us themselves")
+    return {"id": None, "contact_id": cid, "contact_name": inq["full_name"], "do_not_contact":
+            db.scalar("SELECT do_not_contact FROM contacts WHERE id = ?", (cid,)), "status": "active"}
+
+
+def _when_for(db, entity_type: str, entity_id: int, given: str | None) -> str | None:
+    due = given or db.scalar("SELECT due_at FROM tasks WHERE entity_type = ? AND entity_id = ? AND status = 'open' AND "
+                             "due_at >= ? ORDER BY due_at LIMIT 1", (entity_type, entity_id, to_iso(now_utc())))
+    return fmt_ist(due, "%a %d %b, %I:%M %p") if due else None
+
+
+def inquiry_status_changed(db, actor: dict, inq_id: int, old: str, new: str, when: str | None = None) -> dict:
+    """Academy / job inquiry moved on: the matching message from its owner, with their number."""
+    if old == new or not enabled(db, STAGE):
+        return {"status": "off"}
+    inq = db.one("SELECT * FROM inquiries WHERE id = ?", (inq_id,))
+    keys = INQUIRY_MESSAGES.get(((inq or {}).get("kind"), new))
+    if not inq or not keys or not inq.get("phone_normalized"):
+        return {"status": "skipped"}
+    who = db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (inq["owner_id"],)) or actor
+    extra = {}
+    if keys[0] in NEEDS_WHEN:
+        w = _when_for(db, "inquiry", inq_id, when)
+        if not w:
+            return {"status": "skipped", "why": "set the date and time (follow-up) to send the confirmation"}
+        extra["when"] = w
+    r = _send(db, who, _inquiry_target(db, inq, who), keys, extra)
+    if r.get("status") == "sent":
+        from . import tasks as T
+        T.add_activity(db, None, "inquiry", inq_id, "system", f"WhatsApp sent: “{r['label']}”")
+    return r
+
+
+def visit_booked(db, actor: dict, entity_type: str, entity_id: int, due_at: str) -> dict:
+    """A visit / meeting / appointment was booked: confirm it to the person at once, with the time and who to call."""
+    if not enabled(db, STAGE) or not due_at or due_at < to_iso(now_utc()):
+        return {"status": "off"}
+    extra = {"when": fmt_ist(due_at, "%a %d %b, %I:%M %p")}
+    if entity_type == "opportunity":
+        opp = _opp(db, entity_id)
+        if not opp or opp["status"] == "closed" or opp["do_not_contact"]:
+            return {"status": "skipped"}
+        return _send(db, responsible(db, opp, actor) or actor, opp, ["visit_booked_direct"], extra)
+    if entity_type == "inquiry":
+        inq = db.one("SELECT * FROM inquiries WHERE id = ?", (entity_id,))
+        if not inq or not inq.get("phone_normalized"):
+            return {"status": "skipped"}
+        who = db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (inq["owner_id"],)) or actor
+        key = "demo_booked_direct" if inq["kind"] == "academy" else "interview_booked_direct"
+        return _send(db, who, _inquiry_target(db, inq, who), [key], extra)
+    return {"status": "skipped"}
+
+
+def deal_visit(db, actor: dict, deal_id: int, when: str, missed: bool = False) -> None:
+    """Site visit booked (or missed) on a deal: both the investor and the salon owner hear from their own advisor."""
+    if not enabled(db, STAGE):
+        return
+    d = db.one("SELECT * FROM deals WHERE id = ?", (deal_id,))
+    for oid in (d["buyer_opp_id"], d["seller_opp_id"]) if d else ():
+        opp = _opp(db, oid) if oid else None
+        if not opp or opp["status"] == "closed" or opp["do_not_contact"]:
+            continue
+        key = "visit_missed_direct" if missed else "visit_booked_direct"
+        _send(db, responsible(db, opp, actor) or actor, opp, [key], {"when": fmt_ist(when, "%a %d %b, %I:%M %p")})
+
+
+def buyer_interested(db, actor: dict, deal_id: int) -> None:
+    """A deal was opened from an approved match: the salon owner hears that a verified buyer is interested."""
+    if not enabled(db, STAGE):
+        return
+    d = db.one("SELECT * FROM deals WHERE id = ?", (deal_id,))
+    opp = _opp(db, d["seller_opp_id"]) if d and d["seller_opp_id"] else None
+    if opp and opp["status"] != "closed" and not opp["do_not_contact"]:
+        _send(db, responsible(db, opp, actor) or actor, opp, ["buyer_interest_direct"])

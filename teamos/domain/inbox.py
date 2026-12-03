@@ -707,9 +707,17 @@ def _audience_where(audience: str, filters: dict | None) -> tuple[str, list]:
         w.append("o.status = ?")
         p.append(st)
     stages = [s for s in (f.get("stages") or []) if s]
-    if stages:
-        w.append("o.stage IN (" + ",".join("?" * len(stages)) + ")")
-        p += stages
+    plain = [s for s in stages if ":" not in s]
+    pairs = [s.split(":", 1) for s in stages if ":" in s and s.split(":", 1)[0] in ("seller", "buyer")]
+    if plain or pairs:
+        parts = []
+        if plain:
+            parts.append("o.stage IN (" + ",".join("?" * len(plain)) + ")")
+            p += plain
+        for kind, stage in pairs:
+            parts.append("(o.kind = ? AND o.stage = ?)")
+            p += [kind, stage]
+        w.append("(" + " OR ".join(parts) + ")")
     if (f.get("city") or "").strip():
         w.append("LOWER(c.city) = LOWER(?)")
         p.append(f["city"].strip())
@@ -805,7 +813,7 @@ def batch_summary(db, batch_id: int) -> dict:
                                                 "GROUP BY status", (batch_id,))}
     replied = db.scalar("SELECT COUNT(DISTINCT m.conversation_id) FROM messages m WHERE m.batch_id = ? AND EXISTS ("
                         "SELECT 1 FROM messages i WHERE i.conversation_id = m.conversation_id AND i.direction = 'in' "
-                        "AND i.created_at > m.created_at)", (batch_id,)) or 0
+                        "AND i.created_at >= m.created_at)", (batch_id,)) or 0
     cap = messaging.daily_cap(db)
     used = used_today(db)
     room = None if cap is None else max(cap - used, 0)

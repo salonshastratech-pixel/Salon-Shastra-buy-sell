@@ -6,16 +6,29 @@
 <div class="flash {{ 'ok' if wa.live else 'warn' }} small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
 {% include "inbox/_standing.html" %}
 
+{% if ideas %}
+<div class="card" id="ideas"><div class="card-h"><h2>✨ Suggested broadcasts</h2><span class="small muted">from today's statuses — whom to send what</span></div>
+  <div class="idea-grid">{% for i in ideas %}
+    <div class="idea"><strong>{{ i.title }}</strong><span class="idea-count">{{ '{:,}'.format(i.count) }} people</span>
+      <span class="small muted">{{ i.why }}</span>
+      <span class="small">Message: “{{ i.template_name }}”{% if i.marketing %} · only those who agreed to updates receive it{% endif %}</span>
+      <a class="btn sm primary" href="{{ url_for('inbox.batches', **i.args) }}#target">Prepare this batch →</a></div>{% endfor %}</div>
+</div>
+{% endif %}
+
 <form method="post" class="card" id="target">{{ csrf() }}<h2>1 · People in TeamOS</h2>
   <input type="hidden" name="audience" value="custom">
   <div class="field"><label>Type of prospect <span class="muted small">— tick one or more</span></label>
     <div class="check-row">{% for k, l in TYPES.items() %}<label class="check"><input type="checkbox" name="f_kinds" value="{{ k }}" {{ 'checked' if k in (form.f_kinds or []) }}> {{ l }}</label>{% endfor %}</div></div>
-  <div class="field"><label>Status (salon owners / investors)</label>
-    <div class="check-row">{% for k, l in OPP_STATUSES.items() %}<label class="check"><input type="checkbox" name="f_statuses" value="{{ k }}" {{ 'checked' if k in (form.f_statuses or []) }}> {{ l }}</label>{% endfor %}
+  <div class="field pick-group" data-for="seller buyer"><label>Status (salon owners / investors)</label>
+    <div class="check-row">{% for k, l in OPP_STATUSES.items() %}<label class="chip"><input type="checkbox" name="f_statuses" value="{{ k }}" {{ 'checked' if k in (form.f_statuses or []) }}> {{ l }}</label>{% endfor %}
       <span class="small muted">none ticked = active + on hold</span></div></div>
+  {% for kind, label, opts, field in pick_groups %}
+  <div class="field pick-group" data-for="{{ kind }}"><label>{{ label }} <span class="small muted">— optional; none ticked = all</span></label>
+    <div class="chips">{% for k, l in opts %}<label class="chip"><input type="checkbox" name="{{ field }}" value="{{ k }}" {{ 'checked' if k in (form[field] or []) or k.split(':', 1)[1] in (form[field] or []) }}> {{ l }}</label>{% endfor %}</div></div>
+  {% endfor %}
+  <p class="small muted pick-hint">Tick a type of prospect above to choose its stages or statuses.</p>
   <div class="form-grid">
-    <div class="field"><label>Stages <span class="muted small">(optional · Ctrl/⌘-click for several)</span></label><select name="f_stages" multiple size="6">{% for k, l in stages %}<option value="{{ k }}" {{ 'selected' if k in (form.f_stages or []) }}>{{ l }}</option>{% endfor %}</select></div>
-    <div class="field"><label>Academy / job status <span class="muted small">(optional · none = all open)</span></label><select name="f_inq_statuses" multiple size="6">{% for k, l in inq_statuses %}<option value="{{ k }}" {{ 'selected' if k in (form.f_inq_statuses or []) }}>{{ l }}</option>{% endfor %}</select></div>
     <div class="field"><label>City</label><input name="f_city" value="{{ form.f_city or '' }}" placeholder="e.g. Hyderabad"></div>
     <div class="field"><label>Area contains</label><input name="f_locality" value="{{ form.f_locality or '' }}" placeholder="e.g. Kondapur"></div>
     <div class="field"><label>Lead temperature</label><select name="f_temperature"><option value="">Any</option>{% for v in ['hot', 'warm', 'normal', 'cold'] %}<option value="{{ v }}" {{ 'selected' if form.f_temperature == v }}>{{ v|capitalize }}</option>{% endfor %}</select></div>
@@ -23,7 +36,7 @@
     <div class="field"><label>Source</label><select name="f_source"><option value="">Any</option>{% for s in sources %}<option value="{{ s }}" {{ 'selected' if form.f_source == s }}>{{ s|replace('_', ' ') }}</option>{% endfor %}</select></div>
     <div class="field"><label>Not contacted for (days)</label><input type="number" min="0" name="f_idle_days" value="{{ form.f_idle_days or '' }}" placeholder="e.g. 30"></div>
   </div>
-  {% if counted is not none %}<p class="flash ok small"><strong>{{ '{:,}'.format(counted) }} people</strong> match (before consent checks).</p>{% endif %}
+  <p class="live-count" data-live-count data-url="{{ url_for('inbox.batch_count') }}">{% if counted is not none %}<strong>{{ '{:,}'.format(counted) }} people</strong> match (before consent checks).{% else %}Tick who you want — the number of people updates as you choose.{% endif %}</p>
   <h3>Message</h3>
   <div class="form-grid">
     <div class="field"><label>Batch name</label><input name="name" placeholder="e.g. Hyderabad investors — franchise invite" value="{{ form.name or '' }}"></div>
@@ -39,6 +52,7 @@
 {% if can_upload %}
 <form method="post" action="{{ url_for('inbox.batch_upload') }}" enctype="multipart/form-data" class="card" id="upload">{{ csrf() }}
   <h2>2 · A list from Excel or Google Sheets</h2>
+  {% if request.args.get('upload_error') %}<p class="flash error small">{{ request.args.get('upload_error') }}</p>{% endif %}
   <div class="form-grid">
     <div class="field"><label>Excel / CSV file</label><input type="file" name="file" accept=".xlsx,.csv"></div>
     <div class="field"><label>…or a Google Sheets link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url"></div>
@@ -49,10 +63,13 @@
 {% endif %}
 
 <div class="card flush"><div class="table-wrap"><table>
-<tr><th>Batch</th><th>Template</th><th>Status</th><th>By</th><th>Result</th></tr>
+<tr><th>Batch</th><th>Template</th><th>Status</th><th>By</th><th>Sent</th><th>Delivered</th><th>Read</th><th>Replied</th></tr>
 {% for b in rows %}<tr class="row-link"><td><a href="{{ url_for('inbox.batch', batch_id=b.id) }}">{{ b.name }}</a></td><td>{{ b.template_key }}</td>
-  <td><span class="badge {{ 'ok' if b.status == 'sent' else 'info' if b.status == 'approved' else 'grey' }}">{{ 'sending' if b.counts_d and b.counts_d.state in ('sending', 'waiting') and b.status == 'approved' else b.status }}</span></td>
+  <td><span class="badge {{ 'ok' if b.status == 'sent' else 'info' if b.status == 'approved' else 'grey' }}">{{ 'sending' if b.counts_d and b.counts_d.state in ('sending', 'waiting') and b.status == 'approved' else 'scheduled' if b.counts_d and b.counts_d.state == 'scheduled' and b.status == 'approved' else b.status }}</span></td>
   <td class="small">{{ b.by_name }}{% if b.approver_name %} · approved by {{ b.approver_name }}{% endif %}</td>
-  <td class="small">{% if b.counts_d %}{{ b.counts_d.sent }} sent · {{ b.counts_d.suppressed }} skipped · {{ b.counts_d.failed }} failed{% else %}—{% endif %}</td></tr>
-{% else %}<tr><td colspan="5" class="empty">No batches yet.</td></tr>{% endfor %}</table></div></div>
+  {% set st = b.stats or {} %}<td class="small">{{ st.sent or '—' }}</td>
+  <td class="small">{{ (st.delivered ~ '%') if st.delivered is not none else '—' }}</td>
+  <td class="small">{{ (st.read ~ '%') if st.read is not none else '—' }}</td>
+  <td class="small">{{ (st.replied ~ '%') if st.replied is not none else '—' }}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">No batches yet.</td></tr>{% endfor %}</table></div></div>
 {% endblock %}

@@ -139,6 +139,43 @@ TEMPLATES = {
                                "Hello {name}, this is {sender} from Salon Shastra. Thank you for the details you "
                                "shared about {topic}. A few more will help me guide you well. Reply here to continue, "
                                "or call me on {phone}. Reply STOP to opt out."),
+    "visit_booked_direct": ("Visit / meeting booked (with advisor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra. Your visit is booked for {when}. I will share the'
+        ' exact location before that. If anything changes, call or WhatsApp me on {phone}. Reply STOP to opt '
+        'out.'),
+    "visit_missed_direct": ("Missed visit - rebook (with advisor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra. We missed you at the visit planned for {when}. Sh'
+        'all we fix another time? Reply here or call me on {phone}. Reply STOP to opt out.'),
+    "buyer_interest_direct": ("Seller - a buyer is interested (with advisor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra. Good news: a verified buyer is interested in a sa'
+        "lon like yours. Your salon's name stays confidential. I will call you about the next steps, or reach"
+        ' me on {phone}. Reply STOP to opt out.'),
+    "interview_booked_direct": ("Job - interview fixed (with advisor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra. Your interview is fixed for {when}. I will share '
+        "the salon's address before that. For anything, call or WhatsApp me on {phone}. Reply STOP to opt out"
+        '.'),
+    "shortlisted_job_direct": ("Job - profile shortlisted (with advisor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra. Your profile is shortlisted for salon openings. I'
+        ' will call you with the details, or reach me on {phone}. Reply STOP to opt out.'),
+    "demo_booked_direct": ("Academy - demo class booked (with counsellor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra Academy. Your demo class is booked for {when}. If '
+        'anything changes, call or WhatsApp me on {phone}. Reply STOP to opt out.'),
+    "enrolled_welcome_direct": ("Academy - enrolled welcome (with counsellor's number)", "service",
+        'Hello {name}, welcome to Salon Shastra Academy! This is {sender}, your counsellor. Your batch detail'
+        's will follow. For anything, call or WhatsApp me on {phone}. Reply STOP to opt out.'),
+    "closed_thanks_direct": ("Enquiry paused - door open (with advisor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra. Thank you for your time. We have paused your enqu'
+        'iry for now. Whenever you are ready, reply here or call me on {phone}. Reply STOP to opt out.'),
+    "closed_won_direct": ("Deal done - thank you (with advisor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra. Congratulations, and thank you for trusting us! F'
+        'or anything you need after the handover, call or WhatsApp me on {phone}. Reply STOP to opt out.'),
+    "academy_followup_direct": ("Academy - course follow-up (with counsellor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra Academy. You asked about our courses. New batches '
+        'are starting soon. Shall I share the details? Reply here or call me on {phone}. Reply STOP to opt ou'
+        't.'),
+    "job_openings_direct": ("Job - new openings (with advisor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra. We have new salon openings that may suit you. Sha'
+        'll I share the details? Reply here or call me on {phone}. Reply STOP to opt out.'),
     "franchise_invite": ("Franchise & partnership invite (marketing)", "marketing",
                          "Hello {name}, Salon Shastra is partnering with investors to open and run profitable salons in "
                          "{area}. We handle hiring, training and launch. Reply YES for a short call with our advisor. "

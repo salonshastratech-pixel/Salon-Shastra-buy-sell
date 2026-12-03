@@ -93,6 +93,13 @@ def create_task(db, actor: dict, *, title: str, assignee_id: int | None, due_at:
     if actor and assignee_id != actor["id"]:
         notify(db, assignee_id, "task_assigned", f"{actor['full_name']} assigned you: {title}", f"/tasks/{tid}")
     refresh_next_action(db, entity_type, entity_id)
+    if task_type == "visit" and due_at and entity_type in ("opportunity", "inquiry"):
+        try:                                      # a visit / meeting booked: confirmed to the person on WhatsApp
+            from . import wa_auto as W
+            W.tell(W.visit_booked(db, actor, entity_type, entity_id, due_at))
+        except Exception:  # noqa: BLE001 — a message problem never stops the task being saved
+            import logging
+            logging.getLogger("teamos.wa_auto").exception("visit confirmation failed")
     return tid
 
 

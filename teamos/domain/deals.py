@@ -94,6 +94,8 @@ def create_from_match(db, actor, match_id: int) -> int:
                   assignee_id=c["match_owner_id"] or c["seller_owner_id"] or actor["id"],
                   due_at=T.first_contact_due(48 * 60), task_type="visit", priority="high", entity_type="deal",
                   entity_id=did)
+    from . import wa_auto as W
+    W.buyer_interested(db, actor, did)                        # the salon owner: a verified buyer is interested
     return did
 
 
@@ -197,6 +199,8 @@ def schedule_visit(db, actor, deal_id: int, when: str | None, attendees: str | N
             db.update("deals", deal_id, {"stage": "visit_scheduled", "updated_at": now})
             _event(db, deal_id, "stage", actor["id"], "introduced", "visit_scheduled", "Automatic: visit scheduled")
         _log_both(db, actor["id"], d, "Site visit scheduled")
+    from . import wa_auto as W
+    W.deal_visit(db, actor, deal_id, when)                    # both sides: visit confirmed, with their advisor's number
     return vid
 
 
@@ -225,6 +229,9 @@ def record_visit(db, actor, visit_id: int, status: str, outcome: str | None, fee
             db.update("deals", d["id"], {"stage": "visit_completed", "updated_at": now})
             _event(db, d["id"], "stage", actor["id"], d["stage"], "visit_completed", "Automatic: visit completed")
         _log_both(db, actor["id"], d, f"Visit {status.replace('_', ' ')}")
+    if status == "no_show":
+        from . import wa_auto as W
+        W.deal_visit(db, actor, d["id"], v["scheduled_at"], missed=True)       # "we missed you — another time?"
 
 
 def add_offer(db, actor, deal_id: int, f: dict) -> int:

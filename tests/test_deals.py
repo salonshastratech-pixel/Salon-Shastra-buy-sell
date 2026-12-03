@@ -77,8 +77,10 @@ def test_uat50_only_approved_anonymous_teaser_fields_are_shared(app, db, login):
     html = page.data.decode()
     assert page.status_code == 200 and "noindex" in page.headers["X-Robots-Tag"]
     assert "Premium unisex salon" in html and "₹20 L" in html and "₹10 L – ₹12 L" in html  # banded sales
+    import re
+    body = re.sub(r"(valid until|expires|until) \d{1,2} \w{3,9} \d{4}", "", html, flags=re.I)   # the link's own date
     for secret in ("Glow Secret Salon", "Owner Glow", "9000011001", "Plot 7", "17", "12 chairs"):
-        assert secret not in html, secret
+        assert secret not in body, secret
     assert db.scalar("SELECT opened_at FROM teaser_shares") is not None
     assert app.test_client().get("/t/forged-token").status_code == 404
 

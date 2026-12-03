@@ -3,44 +3,87 @@
 {% block title %}{{ b.name }} · batch{% endblock %}
 {% block content %}
 {% set sending = b.status == 'approved' and s.state in ('sending', 'waiting') %}
+{% set scheduled = b.status == 'approved' and counts.get('state') == 'scheduled' %}
+{% set started = b.status == 'sent' or s.state in ('sending', 'waiting', 'done') %}
 <div class="ph"><div>
-  <h1>{{ b.name }}</h1><div class="inline sub"><span class="badge {{ 'ok' if b.status == 'sent' else 'info' if b.status == 'approved' else 'grey' }}">{{ 'sending' if sending else b.status }}</span>
-  {% if aud.key == 'upload' %}List: {{ aud.filename }} · {{ aud.tab }}{% else %}{{ AUDIENCES.get(aud.key, ['Group'])[0] }}{% endif %} · template "{{ t.name }}" ({{ t.category }}) · {{ '{:,}'.format(s.total) }} people</div></div></div>
+  <h1>{{ b.name }}</h1><div class="inline sub"><span class="badge {{ 'ok' if b.status == 'sent' else 'info' if b.status == 'approved' else 'grey' }}">{{ 'sending' if sending else 'scheduled' if scheduled else b.status }}</span>
+  {% if aud.key == 'upload' %}List: {{ aud.filename }} · {{ aud.tab }}{% elif aud.key == 'retarget' %}Sent again to: {{ SEGMENTS.get(aud.segment, '') | lower }} of <a href="{{ url_for('inbox.batch', batch_id=aud.from_batch) }}">an earlier batch</a>{% else %}{{ AUDIENCES.get(aud.key, ['Group'])[0] }}{% endif %} · template "{{ t.name }}" · {{ '{:,}'.format(s.total) }} people</div></div>
+  {% if started %}<a class="btn" href="{{ url_for('inbox.batch_csv', batch_id=b.id) }}">⬇️ Results (CSV)</a>{% endif %}</div>
 {% include "whatsapp/_nav.html" %}
-<div class="flash {{ 'ok' if wa.live else 'warn' }} small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
+{% if not wa.live %}<div class="flash warn small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>{% endif %}
 {% if s.why %}<div class="flash warn small">{{ s.why }}</div>{% endif %}
+{% if counts.get('state') == 'scheduled_failed' %}<div class="flash error small">The scheduled start did not happen: {{ counts.why }}</div>{% endif %}
 
 <div class="kpis card">
-  <div class="kpi"><span class="small muted">Can receive it now</span><strong>{{ '{:,}'.format(s.eligible_now) }}</strong><span class="small muted">{{ '{:,}'.format(s.no_consent) }} without {{ s.purpose }} consent</span></div>
+  <div class="kpi"><span class="small muted">Can receive it</span><strong>{{ '{:,}'.format(s.eligible_now if not started else s.total - s.suppressed) }}</strong><span class="small muted">{% if not started %}{{ '{:,}'.format(s.no_consent) }} without {{ s.purpose }} consent{% else %}of {{ '{:,}'.format(s.total) }}{% endif %}</span></div>
   <div class="kpi"><span class="small muted">Sent</span><strong>{{ '{:,}'.format(s.sent) }}</strong><span class="small muted">{{ s.progress }}% done</span></div>
-  <div class="kpi"><span class="small muted">Delivered · read</span><strong>{{ '{:,}'.format(s.delivered) }} · {{ '{:,}'.format(s.read) }}</strong><span class="small muted">{% if s.delivery_rate is not none %}{{ s.delivery_rate }}% delivered{% endif %}</span></div>
-  <div class="kpi"><span class="small muted">Replied</span><strong>{{ '{:,}'.format(s.replied) }}</strong><span class="small muted">{% if s.reply_rate is not none %}{{ s.reply_rate }}% reply rate{% endif %}</span></div>
+  <div class="kpi"><span class="small muted">Delivered</span><strong>{{ '{:,}'.format(s.delivered) }}</strong><span class="small muted">{% if s.delivery_rate is not none %}{{ s.delivery_rate }}%{% endif %}</span></div>
+  <div class="kpi"><span class="small muted">Read</span><strong>{{ '{:,}'.format(s.read) }}</strong><span class="small muted">{% if s.sent %}{{ (100 * s.read / s.sent)|round|int }}%{% endif %}</span></div>
+  <div class="kpi"><span class="small muted">Replied</span><strong>{{ '{:,}'.format(s.replied) }}</strong><span class="small muted">{% if s.reply_rate is not none %}{{ s.reply_rate }}%{% endif %}</span></div>
   <div class="kpi"><span class="small muted">Skipped · failed</span><strong>{{ s.suppressed }} · {{ s.failed }}</strong></div>
 </div>
 {% if sending or b.status == 'sent' %}<div class="progress"><span style="width: {{ s.progress }}%"></span></div>{% endif %}
 
 <div class="split"><div>
+{% if started %}
+  <div class="card flush" id="results"><div class="card-h"><h2>&nbsp;&nbsp;Results</h2></div>
+    <nav class="tabs seg-tabs" aria-label="Filter results">{% for k, l in SEGMENTS.items() %}<a href="{{ url_for('inbox.batch', batch_id=b.id, show=k) }}#results" class="{{ 'on' if show == k }}">{{ l }} <span class="muted">{{ seg.get(k, 0) }}</span></a>{% endfor %}</nav>
+    <div class="table-wrap"><table class="small">
+      <tr><th>Contact</th><th>Result</th><th>When</th><th>Note</th></tr>
+      {% for r in results %}<tr><td>{{ r.full_name }}<div class="muted">{{ r.phone_normalized }}</div></td>
+        <td><span class="badge {{ 'ok' if r.state in ('read', 'replied', 'delivered') else 'bad' if r.state == 'failed' else 'grey' }}">{{ {'replied': '💬 replied', 'read': '✓✓ read', 'delivered': '✓✓ delivered', 'sent': '✓ sent', 'failed': 'failed', 'skipped': 'skipped'}.get(r.state, r.state) }}</span></td>
+        <td>{{ (r.status_at or r.sent_at)|rel if (r.status_at or r.sent_at) else '' }}</td><td>{{ r.error or r.reason or '' }}</td></tr>
+      {% else %}<tr><td colspan="4" class="empty">Nobody here.</td></tr>{% endfor %}
+    </table></div></div>
+  <form method="post" class="card" id="retarget">{{ csrf() }}<input type="hidden" name="action" value="retarget">
+    <h2>Send again to a group</h2>
+    <p class="small muted">Follow up only the people who need it — the usual best practice is a second message 2–3 days later to those who did not read or reply, with a different angle.</p>
+    <div class="form-grid">
+      <div class="field"><label>Who</label><select name="segment">{% for k in ('not_read', 'not_replied', 'read', 'replied', 'failed') %}<option value="{{ k }}">{{ SEGMENTS[k] }} ({{ seg.get(k, 0) }})</option>{% endfor %}</select></div>
+      <div class="field"><label>Template</label><select name="template_key">{% for x in retarget_templates %}<option value="{{ x.key }}" {{ 'selected' if x.key == t.key }}>{{ x.name }}</option>{% endfor %}</select></div>
+      <div class="field full"><label>Name (optional)</label><input name="name" placeholder="{{ b.name }} · follow-up"></div>
+    </div>
+    <button class="btn primary">Make the follow-up batch</button>
+  </form>
+{% else %}
   <div class="card flush"><div class="card-h"><h2>&nbsp;&nbsp;People{% if s.total > rows|length %} — first {{ rows|length }} of {{ '{:,}'.format(s.total) }}{% endif %}</h2></div>
     <div class="table-wrap"><table class="small">
       <tr><th>Contact</th><th>Status</th><th>Note</th></tr>
-      {% for r in rows %}<tr><td>{{ r.full_name }}</td><td>{% if r.status != 'pending' %}<span class="badge {{ 'ok' if r.status == 'sent' else 'grey' }}">{{ r.status }}</span>{% elif r.eligible %}<span class="badge ok">eligible</span>{% else %}<span class="badge bad">excluded</span>{% endif %}</td><td>{{ r.why if r.why and r.why != r.status else '' }}</td></tr>{% endfor %}
+      {% for r in rows %}<tr><td>{{ r.full_name }}</td><td>{% if r.status != 'pending' %}<span class="badge grey">{{ r.status }}</span>{% elif r.eligible %}<span class="badge ok">will receive</span>{% else %}<span class="badge bad">excluded</span>{% endif %}</td><td>{{ r.why if r.why and r.why != r.status else '' }}</td></tr>{% endfor %}
     </table></div></div>
+{% endif %}
 </div><div>
-  <div class="card"><h2>Message</h2><div class="link-box">{{ t.body }}</div>
-    <p class="small muted">{name}, {sender} and {phone} are filled for each person. Other values: {{ aud.variables or 'none' }}.</p></div>
+  <div class="card"><h2>Message</h2>
+    {% if sample %}<p class="small muted">Exactly as <strong>{{ sample.to }}</strong> will see it:</p>
+      <div class="wa-phone"><div class="wa-bubble"><div class="wa-text">{{ sample.text|wa_format }}</div></div></div>
+    {% else %}<div class="link-box">{{ t.body }}</div>{% endif %}
+    <p class="small muted">{name}, {sender} and {phone} are filled for each person; other blanks from the sheet or the batch.</p>
+    {% if not started and can_approve %}
+    <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="test"><button class="btn sm" {{ 'disabled' if not my_number }}>📲 Send a test to my WhatsApp</button></form>
+    {% if not my_number %}<p class="small muted">Add your own number in WhatsApp → Overview → Team WhatsApp numbers to get tests.</p>{% endif %}
+    {% endif %}
+  </div>
+  {% if not started %}
   <div class="card" id="checks"><h2>Meta pre-flight</h2>
     <ul class="preflight">{% for c in checks %}<li class="{{ 'ok' if c.ok else 'bad' if c.ok is sameas false else 'warn' }}"><span>{{ '✅' if c.ok else '⛔' if c.ok is sameas false else '⚠️' }}</span><div><strong>{{ c.label }}</strong><div class="small">{{ c.detail }}</div></div></li>{% endfor %}</ul>
     {% if checks|selectattr('ok', 'sameas', false)|list %}<p class="small unknown">Fix the ⛔ items first — this batch cannot be approved or sent until then, so Meta never refuses it.</p>{% endif %}
   </div>
-  <div class="card"><h2>Next step</h2>
-    <p class="small">Estimated Meta charge: about <strong>₹{{ '{:,}'.format(s.cost) }}</strong> for {{ '{:,}'.format(s.eligible_now) }} people ({{ 'marketing' if t.category == 'marketing' else 'utility' }} rate; Meta bills it).<br>
-      Daily limit: {% if s.cap %}{{ '{:,}'.format(s.cap) }} people a day — {{ '{:,}'.format(s.room_today) }} left today{% if s.days > 1 %}, so this batch takes about {{ s.days }} days and continues by itself{% endif %}{% else %}unlimited{% endif %}.</p>
+  {% endif %}
+  <div class="card"><h2>{{ 'Status' if started else 'Next step' }}</h2>
+    {% if not started %}<p class="small">Estimated Meta charge: about <strong>₹{{ '{:,}'.format(s.cost) }}</strong> for {{ '{:,}'.format(s.eligible_now) }} people (Meta bills it).<br>
+      Daily limit: {% if s.cap %}{{ '{:,}'.format(s.cap) }} people a day — {{ '{:,}'.format(s.room_today) }} left today{% if s.days > 1 %}, so this batch takes about {{ s.days }} days and continues by itself{% endif %}{% else %}unlimited{% endif %}.</p>{% endif %}
     {% if b.status == 'draft' %}
       {% if can_approve %}<form method="post">{{ csrf() }}<input type="hidden" name="action" value="approve"><button class="btn primary">Approve batch</button></form>
-      <p class="small muted">Someone other than the person who drafted it approves.</p>{% else %}<p class="small">Waiting for a team lead or admin to approve.</p>{% endif %}
+      <p class="small muted">Someone other than the person who drafted it approves (admins may approve their own).</p>{% else %}<p class="small">Waiting for a team lead or admin to approve.</p>{% endif %}
+    {% elif scheduled %}
+      <p>🕒 Scheduled for <strong>{{ counts.at|ist('%a %d %b, %I:%M %p') }}</strong> — it starts by itself.</p>
+      {% if can_approve %}<form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="unschedule"><button class="btn sm">Cancel the schedule</button></form>{% endif %}
     {% elif b.status == 'approved' and not sending %}
-      {% if can_approve %}<form method="post" data-confirm="Start sending to {{ '{:,}'.format(s.eligible_now) }} people?">{{ csrf() }}<input type="hidden" name="action" value="send"><button class="btn primary">📤 Start sending</button></form>{% endif %}
-      <p class="small muted">Approved. Every person is checked again at the moment of sending — anyone who opted out since is skipped.</p>
+      {% if can_approve %}
+      <form method="post" class="inline" data-confirm="Start sending to {{ '{:,}'.format(s.eligible_now) }} people now?">{{ csrf() }}<input type="hidden" name="action" value="send"><button class="btn primary">📤 Send now</button></form>
+      <form method="post" class="inline schedule-form">{{ csrf() }}<input type="hidden" name="action" value="schedule">
+        <input type="datetime-local" name="at" required aria-label="Send at"><button class="btn">🕒 Schedule</button></form>
+      <p class="small muted">Tip: 10–11 am or 6–8 pm usually get the most reads. Everyone is checked again at the moment of sending — anyone who opted out since is skipped.</p>{% endif %}
     {% elif sending %}
       <p class="small">Sending in the background{% if s.state == 'waiting' %} — waiting (see the note above){% endif %}. You can leave this page; <a href="{{ request.path }}">refresh</a> to see progress.</p>
     {% elif b.status == 'sent' %}<p>Finished: {{ s.sent }} sent · {{ s.suppressed }} skipped · {{ s.failed }} failed.</p>{% endif %}

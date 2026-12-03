@@ -300,6 +300,9 @@ def log(db, actor, inq: dict, data) -> None:
                        "'inquiry' AND entity_id = ? AND status = 'open'",
                        (f"Inquiry {status_label(inq['kind'], status).lower()}", now, inq["id"]))
         _follow_up(db, actor, inq["id"], inq["full_name"], inq["kind"], inq["owner_id"], data)
+    if status != inq["status"]:
+        from . import wa_auto as W
+        W.tell(W.inquiry_status_changed(db, actor, inq["id"], inq["status"], status, due))   # their WhatsApp message
 
 
 # -- Reading ---------------------------------------------------------------------------------------------------------

@@ -22,7 +22,7 @@ META_CATEGORY = {
     "next_steps": "UTILITY", "welcome_direct": "UTILITY", "missed_call_direct": "UTILITY",
     "thanks_direct_seller": "UTILITY", "thanks_direct_buyer": "UTILITY", "franchise_invite": "MARKETING",
     "seller_valuation_invite": "MARKETING", "enquiry_followup_direct": "UTILITY",
-    "details_pending_direct": "UTILITY", "form_link_direct": "UTILITY", "form_reminder_direct": "UTILITY",
+    "details_pending_direct": "UTILITY", "visit_booked_direct": "UTILITY", "visit_missed_direct": "UTILITY", "buyer_interest_direct": "UTILITY", "interview_booked_direct": "UTILITY", "shortlisted_job_direct": "UTILITY", "demo_booked_direct": "UTILITY", "enrolled_welcome_direct": "UTILITY", "closed_thanks_direct": "UTILITY", "closed_won_direct": "UTILITY", "academy_followup_direct": "UTILITY", "job_openings_direct": "UTILITY", "form_link_direct": "UTILITY", "form_reminder_direct": "UTILITY",
     "callback_confirm_direct": "UTILITY", "visit_reminder_direct": "UTILITY", "next_steps_direct": "UTILITY",
     "docs_checklist_direct": "UTILITY", "funds_proof_direct": "UTILITY", "listing_live_direct": "UTILITY",
     "shortlist_update_direct": "UTILITY", "inactive_followup": "MARKETING", "market_update": "MARKETING", "optout_confirm": "REPLY",

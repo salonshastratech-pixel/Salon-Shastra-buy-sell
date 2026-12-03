@@ -1,0 +1,8 @@
+{# Smart suggestions: `items` = [{icon, text, href, level}] and `title` #}
+{% if items %}
+<div class="card smart-card" id="smart">
+  <div class="card-h"><h2>✨ {{ title or 'Suggested next steps' }}</h2><span class="small muted">worked out from calls, WhatsApp, forms and missing details</span></div>
+  <ul class="smart-list">{% for x in items %}<li class="lvl-{{ x.level }}"><span class="smart-icon">{{ x.icon }}</span>
+    <a href="{{ x.href }}">{{ x.text }}</a></li>{% endfor %}</ul>
+</div>
+{% endif %}

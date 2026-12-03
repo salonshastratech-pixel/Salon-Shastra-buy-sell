@@ -822,3 +822,46 @@ document.addEventListener("click", function (e) {
   });
   document.addEventListener("focusout", function (e) { if (e.target === box) setTimeout(close, 150); });
 })();
+
+// Bulk WhatsApp: stage / status groups follow the ticked prospect types; the number of people updates live
+(function () {
+  var form = document.getElementById('target');
+  if (!form) return;
+  var groups = form.querySelectorAll('.pick-group');
+  var hint = form.querySelector('.pick-hint');
+  var out = form.querySelector('[data-live-count]');
+  var timer = null;
+  function kinds() {
+    return Array.prototype.map.call(form.querySelectorAll('input[name="f_kinds"]:checked'), function (i) { return i.value; });
+  }
+  function sync() {
+    var k = kinds();
+    groups.forEach(function (g) {
+      var on = g.getAttribute('data-for').split(' ').some(function (x) { return k.indexOf(x) >= 0; });
+      g.hidden = !on;
+      g.querySelectorAll('input').forEach(function (i) { i.disabled = !on; });   // hidden groups never filter
+    });
+    if (hint) hint.hidden = k.length > 0;
+  }
+  function count() {
+    if (!out || !out.dataset.url) return;
+    var params = new URLSearchParams();
+    new FormData(form).forEach(function (v, key) { if (key.indexOf('f_') === 0 && v) params.append(key, v); });
+    if (!kinds().length) { out.textContent = 'Tick who you want — the number of people updates as you choose.'; return; }
+    fetch(out.dataset.url + '?' + params.toString(), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        out.innerHTML = '';
+        var b = document.createElement('strong');
+        b.textContent = d.n.toLocaleString('en-IN') + (d.n === 1 ? ' person' : ' people');
+        out.appendChild(b);
+        out.appendChild(document.createTextNode(' match (before consent checks).'));
+      }).catch(function () {});
+  }
+  form.addEventListener('change', function () { sync(); clearTimeout(timer); timer = setTimeout(count, 250); });
+  form.addEventListener('input', function (e) {
+    if (e.target.name && e.target.name.indexOf('f_') === 0 && e.target.type !== 'checkbox') { clearTimeout(timer); timer = setTimeout(count, 400); }
+  });
+  sync();
+  if (kinds().length) count();
+})();
