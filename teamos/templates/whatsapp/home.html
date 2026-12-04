@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}WhatsApp{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>WhatsApp</h1>
+  <div class="sub">Chats with customers, messages to many people, and the automatic replies — all from Salon Shastra's company number.</div></div>
+  <span class="badge {{ 'ok' if s.wa.live else 'warn' }} big-badge">{{ '🟢 Live' if s.wa.live else '🟡 Test mode' }}</span></div>
+{% include "whatsapp/_nav.html" %}
+
+<div class="wa-home-actions">
+  <a class="card wa-big" href="{{ url_for('inbox.index') }}"><span class="wa-big-ico">💬</span><strong>Chats</strong><span class="small muted">Answer people who wrote to us</span></a>
+  <a class="card wa-big" href="{{ url_for('inbox.batches') }}"><span class="wa-big-ico">📣</span><strong>Send to many</strong><span class="small muted">One message to a group — {{ '{:,}'.format(s.left) }} left today</span></a>
+  {% if s.admin %}<a class="card wa-big" href="{{ url_for('wa_flows.index') }}"><span class="wa-big-ico">🤖</span><strong>Auto-replies</strong><span class="small muted">What people get when they message us</span></a>
+  <a class="card wa-big" href="{{ url_for('admin.templates') }}"><span class="wa-big-ico">📝</span><strong>Message wording</strong><span class="small muted">{{ s.templates_ok }} approved by Meta</span></a>{% endif %}
+</div>
+
+<div class="split">
+  <div>
+    <div class="card" id="needs"><div class="card-h"><h2>Needs you now</h2></div>
+      {% if s.needs %}<ul class="wa-needs">{% for n in s.needs %}
+        <li class="wa-need tone-{{ n.tone }}"><b class="wa-need-n">{{ n.n }}</b><div><strong>{{ n.title }}</strong><div class="small muted">{{ n.why }}</div></div><a class="btn sm {{ 'primary' if loop.first }}" href="{{ n.link }}">{{ n.label }}</a></li>
+      {% endfor %}</ul>
+      {% else %}<p class="empty">All clear — nothing waiting. 🎉</p>{% endif %}
+    </div>
+
+    {% if s.ideas %}<div class="card"><div class="card-h"><h2>Who to message today</h2><a class="small" href="{{ url_for('inbox.batches') }}">More ideas</a></div>
+      <ul class="wa-needs">{% for i in s.ideas %}<li class="wa-need tone-info"><b class="wa-need-n">{{ '{:,}'.format(i.count) }}</b><div><strong>{{ i.title }}</strong><div class="small muted">{{ i.why }} Message: “{{ i.template_name }}”.</div></div>
+        <a class="btn sm" href="{{ url_for('inbox.batches', **i.args) }}#target">Prepare</a></li>{% endfor %}</ul></div>{% endif %}
+  </div>
+  <div>
+    <div class="card"><h2>Today</h2>
+      <div class="kpis wa-kpis">
+        <div class="kpi"><span class="small muted">Sent</span><strong>{{ s.today.sent }}</strong><span class="small muted">{{ s.today.auto }} automatic</span></div>
+        <div class="kpi"><span class="small muted">Delivered</span><strong>{{ s.today.delivered }}</strong></div>
+        <div class="kpi"><span class="small muted">Read</span><strong>{{ s.today.read }}</strong></div>
+        <div class="kpi"><span class="small muted">Replies</span><strong>{{ s.today.replies }}</strong></div>
+        <div class="kpi"><span class="small muted">Failed</span><strong class="{{ 'unknown' if s.today.failed }}">{{ s.today.failed }}</strong></div>
+      </div>
+      <p class="small muted">Daily limit from Meta: {{ '{:,}'.format(s.cap) }} people{% if s.standing.quality %} · quality {{ {'GREEN': '🟢 high', 'YELLOW': '🟡 medium', 'RED': '🔴 low'}.get(s.standing.quality, s.standing.quality) }}{% endif %}.</p>
+    </div>
+    <details class="card disclose"><summary>How WhatsApp works here</summary>
+      <ul class="small script-list">
+        <li><strong>Automatic messages</strong> go after every call and stage change, signed by the person responsible with their own number — nobody has to remember.</li>
+        <li><strong>When someone writes to us</strong>, the auto-reply asks what they need (salon owner, investor, academy, job) and saves their answers on their record.</li>
+        <li><strong>Chats</strong> land with the person responsible. Replies are free for 24 hours after the customer's last message; after that only approved message wording can be sent.</li>
+        <li><strong>Send to many</strong> picks people by type, stage and area — or from a sheet — and keeps within Meta's daily limit.</li>
+      </ul></details>
+  </div>
+</div>
+{% endblock %}

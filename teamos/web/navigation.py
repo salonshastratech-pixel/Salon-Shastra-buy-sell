@@ -67,9 +67,13 @@ MODULES = [
         ("Match Desk", "matches.desk", {}, "crm.view"),
         ("Deals", "deals.index", {}, "crm.view"),
     ]},
-    {"key": "talk", "label": "Conversations", "icon": "chat", "pages": [
-        ("WhatsApp inbox", "inbox.index", {}, "crm.view"),
-        ("Bulk messages", "inbox.batches", {}, "crm.view"),
+    {"key": "talk", "label": "WhatsApp", "icon": "chat", "pages": [
+        ("Home", "whatsapp.home", {}, "crm.view"),
+        ("Chats", "inbox.index", {}, "crm.view"),
+        ("Send to many", "inbox.batches", {}, "crm.view"),
+        ("Auto-replies", "wa_flows.index", {}, "settings.manage"),
+        ("Message wording", "admin.templates", {}, "settings.manage"),
+        ("Settings", "admin.whatsapp", {}, "settings.manage"),
         ("Forms & requests", "forms.inbox", {}, "crm.view"),
     ]},
     {"key": "reports", "label": "Reports", "icon": "chart", "pages": [
@@ -108,7 +112,8 @@ ENDPOINT_MODULE = {
     "buyers.": "buyers", "investor.": "buyers",
     "matches.": "deals", "deals.": "deals", "others.": "others", "academy.": "academy", "staff.": "staff",
     "work.mine": "today", "work.status": "today", "work.team": "team",
-    "inbox.": "talk", "forms.": "talk",
+    "inbox.": "talk", "forms.": "talk", "whatsapp.": "talk", "wa_flows.": "talk", "wa_media.": "talk",
+    "admin.whatsapp": "talk", "admin.templates": "talk",
     "reports.": "reports", "workflow.sources": "reports", "improve.learning": "reports",
     "admin.": "admin", "imports.": "admin", "channels.lead_ads": "admin", "workflow.automations": "admin",
     "improve.tools": "admin", "records.manage": "admin", "records.review": "admin", "main.dictionary": "admin", "workflow.install": "admin", "main.planned": "admin",
@@ -117,6 +122,7 @@ ENDPOINT_MODULE = {
 PARENT = {
     "others.detail": "others.index", "others.new": "others.index",
     "academy.lead": "academy.leads", "academy.new": "academy.leads", "academy.batch": "academy.courses",
+    "wa_flows.edit": "wa_flows.index", "wa_flows.smart": "wa_flows.index", "wa_flows.media": "wa_flows.index",
     "staff.candidate": "staff.candidates", "staff.new": "staff.candidates", "staff.opening": "staff.openings",
     "sellers.detail": "sellers.index", "sellers.new": "sellers.index", "buyers.detail": "buyers.index",
     "buyers.new": "buyers.index", "deals.detail": "deals.index", "matches.detail": "matches.desk",

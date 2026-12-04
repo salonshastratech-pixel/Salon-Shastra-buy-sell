@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}WhatsApp flows{% endblock %}
+{% block title %}Auto-replies · WhatsApp{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>WhatsApp flows</h1>
+<div class="ph"><div><h1>Auto-replies</h1>
   <div class="sub">What prospects get when they write to the company number or tap a button — per category, with your images, videos and audio. Replies go inside WhatsApp's 24-hour window, so no template approval and no charge.</div></div>
-  <div class="inline"><a class="btn" href="{{ url_for('wa_flows.media') }}">🖼️ Media library ({{ media_count }})</a></div></div>
+  </div>
 {% include "whatsapp/_nav.html" %}
 {% if not on %}<div class="flash warn small"><strong>Not answering yet.</strong> Flows start after GO LIVE (and while "WhatsApp reply flows" is on in Automations). You can build and preview everything now.</div>{% endif %}
 

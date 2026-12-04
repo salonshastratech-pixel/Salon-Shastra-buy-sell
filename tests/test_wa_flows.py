@@ -189,7 +189,7 @@ def test_whatsapp_has_its_own_section_in_tools_and_admin(flows, db, login):
     assert '/admin/whatsapp' in tools and "E-mail, AI assistant" in tools
     hub = admin.get("/admin/whatsapp").data.decode()
     for part in ("Connection settings", "Team WhatsApp numbers", "WhatsApp standing with Meta", "Message log from Meta",
-                 "/admin/wa-flows/", "/admin/wa-flows/media", "/admin/templates", "/inbox/batches", "GO LIVE"):
+                 "/admin/wa-flows/", "/admin/templates", "/inbox/batches", "/whatsapp/", "GO LIVE"):
         assert part in hub, part
     integ = admin.get("/admin/integrations").data.decode()
     assert "Open WhatsApp" in integ and "Team WhatsApp numbers" not in integ
@@ -197,5 +197,5 @@ def test_whatsapp_has_its_own_section_in_tools_and_admin(flows, db, login):
     assert r.status_code == 302 and r.headers["Location"].endswith("/admin/whatsapp#standing")
     assert messaging.daily_cap(db) == 10000
     for url in ("/admin/templates", "/admin/wa-flows/", "/admin/wa-flows/media", "/inbox/batches"):
-        assert "Overview &amp; settings" in admin.get(url).data.decode(), url
-    assert "Overview &amp; settings" not in login("buyer@t.test").get("/inbox/batches").data.decode()
+        assert "Message wording" in admin.get(url).data.decode(), url               # one WhatsApp menu
+    assert "Message wording" not in login("buyer@t.test").get("/inbox/batches").data.decode()   # admin-only parts

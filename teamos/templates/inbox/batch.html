@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
-{% set crumbs = [(url_for('inbox.batches'), 'Bulk messages')] %}
+{% set crumbs = [(url_for('inbox.batches'), 'Send to many')] %}
 {% block title %}{{ b.name }} · batch{% endblock %}
 {% block content %}
 {% set sending = b.status == 'approved' and s.state in ('sending', 'waiting') %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}{% from "admin/_settings_form.html" import settings_form with context %}
-{% block title %}WhatsApp{% endblock %}
+{% block title %}WhatsApp settings{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>WhatsApp</h1><div class="sub">Everything about WhatsApp communication with prospects in one place — the company API number, Meta standing, templates, reply flows, media, automations, bulk messages and team numbers.</div></div>
+<div class="ph"><div><h1>WhatsApp settings</h1><div class="sub">The company number's connection to Meta, its standing and daily limit, and each team member's own number that goes into automatic messages.</div></div>
   <span class="badge {{ 'ok' if wa.live else 'warn' }} big-badge">{{ 'LIVE' if wa.live else 'TEST-ONLY' }}</span></div>
 {% include "whatsapp/_nav.html" %}
 
@@ -28,14 +28,7 @@
   <div>{% include "inbox/_standing.html" %}</div>
 </div>
 
-<div class="wa-hub-grid">
-  <a class="card wa-hub" href="{{ url_for('wa_flows.index') }}"><strong>💬 Reply flows</strong><span class="small muted">Menus per category — salon owners, investors, academy, jobs — with buttons, pick-lists, images, videos and audio.</span></a>
-  <a class="card wa-hub" href="{{ url_for('wa_flows.media') }}"><strong>🖼️ Media library</strong><span class="small muted">Upload the pictures, videos, audio and brochures your flows show.</span></a>
-  <a class="card wa-hub" href="{{ url_for('admin.templates') }}"><strong>📝 Message templates</strong><span class="small muted">Wording Meta approves for messages we start: after calls, stages, reminders, forms, bulk.</span></a>
-  <a class="card wa-hub" href="{{ url_for('inbox.batches') }}"><strong>📣 Bulk messages</strong><span class="small muted">One message to thousands, within Meta's daily limit, with delivery and reply report.</span></a>
-  <a class="card wa-hub" href="{{ url_for('inbox.index') }}"><strong>📥 Conversations</strong><span class="small muted">The shared inbox: every chat linked to its lead, with an owner.</span></a>
-  <a class="card wa-hub" href="{{ url_for('workflow.automations') }}#wa"><strong>⚙️ Automations</strong><span class="small muted">After every call, every stage, welcome / form / visit reminders, reply flows — pause any of them.</span></a>
-</div>
+<div class="card small"><strong>Automatic messages</strong> (after calls, on stage changes, reminders, form links, auto-replies) can be paused one by one in <a href="{{ url_for('workflow.automations') }}#wa">Automations</a>.</div>
 
 <div class="card" id="connection">
   <div class="card-h"><h2>Connection settings</h2><span class="small muted">The company WhatsApp API number</span></div>
@@ -49,7 +42,7 @@
       <li>In WhatsApp Manager add the company number (and any team member's number — see below).</li>
       <li>Create a system-user token and fill in the settings above.</li>
       <li>In the Meta app, set the webhook to <code class="copy">{{ webhook_url }}</code> with the verify token, and subscribe to <em>messages</em>.</li>
-      <li>Press <em>Submit all to Meta</em> in Message templates; approvals come in minutes to a day.</li>
+      <li>Press <em>Submit all to Meta</em> in Message wording; approvals come in minutes to a day.</li>
       <li>Send a test to your own phone, then switch on live.</li>
     </ol></details>
 </div>

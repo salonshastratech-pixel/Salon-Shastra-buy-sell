@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
-{% set crumbs = [(url_for('wa_flows.index'), 'WhatsApp flows')] %}
+{% set crumbs = [(url_for('wa_flows.index'), 'Auto-replies')] %}
 {% block title %}{{ s.title }} · WhatsApp flow{% endblock %}
 {% block content %}
 <div class="ph"><div><h1>{{ s.title }}</h1><div class="sub">Step “{{ s.key }}”. Changes apply to the next prospect who reaches this step.</div></div></div>

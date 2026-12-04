@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
-{% block title %}WhatsApp Inbox{% endblock %}
+{% block title %}Chats · WhatsApp{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>WhatsApp Inbox</h1><div class="sub">One shared inbox. Every conversation is linked to the right buyer or seller, with an owner.</div></div></div>
+<div class="ph"><div><h1>Chats</h1><div class="sub">Everyone who wrote to the company number. Each chat is linked to the right record and has an owner — answer yours first.</div></div></div>
 {% include "whatsapp/_nav.html" %}
 <div class="flash {{ 'ok' if wa.live else 'warn' }}"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
 

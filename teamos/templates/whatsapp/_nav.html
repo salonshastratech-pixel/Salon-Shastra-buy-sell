@@ -1,12 +1,9 @@
-{# Tools & admin → WhatsApp: one tab bar across every WhatsApp page #}
+{# The WhatsApp pages share the menu's tabs (Home · Chats · Send to many · Auto-replies · Message wording · Settings).
+   Auto-replies has three parts of its own. #}
 {% set _ep = request.endpoint %}
-<nav class="tabs wa-tabs" aria-label="WhatsApp">
-  {% if can('settings.manage') %}<a href="{{ url_for('admin.whatsapp') }}" class="{{ 'on' if _ep == 'admin.whatsapp' }}">📊 Overview &amp; settings</a>
-  <a href="{{ url_for('wa_flows.index') }}" class="{{ 'on' if _ep in ('wa_flows.index', 'wa_flows.edit') }}">💬 Reply flows</a>
-  <a href="{{ url_for('wa_flows.smart') }}" class="{{ 'on' if _ep == 'wa_flows.smart' }}">🧠 Smart replies</a>
-  <a href="{{ url_for('wa_flows.media') }}" class="{{ 'on' if _ep == 'wa_flows.media' }}">🖼️ Media</a>
-  <a href="{{ url_for('admin.templates') }}" class="{{ 'on' if _ep == 'admin.templates' }}">📝 Templates</a>{% endif %}
-  <a href="{{ url_for('inbox.batches') }}" class="{{ 'on' if _ep in ('inbox.batches', 'inbox.batch') }}">📣 Bulk messages</a>
-  <a href="{{ url_for('inbox.index') }}" class="{{ 'on' if _ep == 'inbox.index' }}">📥 Conversations</a>
-  {% if can('users.manage') %}<a href="{{ url_for('workflow.automations') }}#wa">⚙️ Automations</a>{% endif %}
-</nav>
+{% if _ep in ('wa_flows.index', 'wa_flows.edit', 'wa_flows.smart', 'wa_flows.media') %}
+<nav class="tabs seg-tabs" aria-label="Auto-replies">
+  <a href="{{ url_for('wa_flows.index') }}" class="{{ 'on' if _ep in ('wa_flows.index', 'wa_flows.edit') }}">Menus & questions</a>
+  <a href="{{ url_for('wa_flows.smart') }}" class="{{ 'on' if _ep == 'wa_flows.smart' }}">Understanding messages & ads</a>
+  <a href="{{ url_for('wa_flows.media') }}" class="{{ 'on' if _ep == 'wa_flows.media' }}">Pictures, videos & files</a>
+</nav>{% endif %}

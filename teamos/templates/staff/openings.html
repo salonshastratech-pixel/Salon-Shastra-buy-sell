@@ -3,7 +3,7 @@
 {% block content %}
 <div class="ph"><div><h1>Salon openings</h1><div class="sub">What salons need — from salon owners we work with, investors opening salons and partner salons. Each opening lists the nearest suitable candidates.</div></div></div>
 
-<div class="seg-tabs">{% for k, l in [('open', 'Open'), ('on_hold', 'On hold'), ('filled', 'Filled'), ('all', 'All')] %}<a href="{{ url_for('staff.openings', status=k) }}" class="{{ 'on' if status == k }}">{{ l }}</a>{% endfor %}</div>
+<div class="tabs seg-tabs">{% for k, l in [('open', 'Open'), ('on_hold', 'On hold'), ('filled', 'Filled'), ('all', 'All')] %}<a href="{{ url_for('staff.openings', status=k) }}" class="{{ 'on' if status == k }}">{{ l }}</a>{% endfor %}</div>
 <div class="card flush"><div class="table-wrap"><table class="small">
   <tr><th>Need</th><th>Salon</th><th>Where</th><th>Salary</th><th>Progress</th><th>Status</th></tr>
   {% for o in rows %}<tr><td><a href="{{ url_for('staff.opening', oid=o.id) }}">{{ o.headcount }} × {{ o.role_label }}</a><div class="muted">{{ o.ref_code }}</div></td>

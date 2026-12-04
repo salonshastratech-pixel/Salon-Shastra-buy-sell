@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
-{% block title %}Bulk messages{% endblock %}
+{% block title %}Send to many · WhatsApp{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>Bulk WhatsApp</h1><div class="sub">One approved message to a whole group — chosen from TeamOS, or from your own Excel / Google Sheet. Anyone drafts; a team lead or admin approves; every person is checked against Meta's rules before anything goes out, and TeamOS keeps to Meta's daily limit by itself.</div></div></div>
+<div class="ph"><div><h1>Send to many</h1><div class="sub">One approved message to a whole group — chosen from TeamOS, or from your own Excel / Google Sheet. Anyone drafts; a team lead or admin approves; every person is checked against Meta's rules before anything goes out, and TeamOS keeps to Meta's daily limit by itself.</div></div></div>
 {% include "whatsapp/_nav.html" %}
 <div class="flash {{ 'ok' if wa.live else 'warn' }} small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
 {% include "inbox/_standing.html" %}
