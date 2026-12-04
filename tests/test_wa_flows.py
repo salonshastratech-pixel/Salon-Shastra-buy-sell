@@ -100,14 +100,26 @@ def test_not_interested_and_opted_out_and_unknown_text(flows, db):
     assert all(not m["template_key"].startswith("flow:buyer_menu") for m in _out(db, "919300440003"))
 
 
-def test_academy_choice_creates_an_inquiry_and_form_link(flows, db):
+def test_academy_choice_creates_an_academy_learner_and_a_call(flows, db):
     _hook(flows, db, _msg("919300440004", "a1", "hello", name="Priya"))
     _hook(flows, db, _msg("919300440004", "a2", reply={"id": "f:start:2", "title": "Academy courses"}, name="Priya"))
-    inq = db.one("SELECT * FROM inquiries WHERE phone_normalized = ?", ("+919300440004",))
-    assert inq and inq["kind"] == "academy" and inq["full_name"] == "Priya"
-    assert db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = 'inquiry' AND entity_id = ?", (inq["id"],)) == 1
+    lead = db.one("SELECT * FROM academy_leads WHERE phone_normalized = ?", ("+919300440004",))
+    assert lead and lead["full_name"] == "Priya" and lead["source"] == "whatsapp" and lead["counsellor_id"]
+    assert not db.scalar("SELECT COUNT(*) FROM inquiries WHERE phone_normalized = ?", ("+919300440004",))
+    assert db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = 'academy_lead' AND entity_id = ? AND "
+                     "status = 'open'", (lead["id"],)) == 1
     _hook(flows, db, _msg("919300440004", "a3", reply={"id": "f:academy_courses:0", "title": "Apply now"}))
-    assert "/f/academy" in _out(db, "919300440004")[-1]["body"]
+    assert _out(db, "919300440004")[-1]["template_key"] == "flow:callback_booked"   # the counsellor calls them
+    assert db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = 'academy_lead' AND entity_id = ? AND title LIKE "
+                     "'Asked for a call%'", (lead["id"],)) == 1
+    # their answers land on the learner
+    _hook(flows, db, _msg("919300440004", "a4", reply={"id": "f:academy_menu:1", "title": "Quick details"}))
+    _hook(flows, db, _msg("919300440004", "a5", "makeup course"))
+    lead = db.one("SELECT l.*, c.name AS course FROM academy_leads l LEFT JOIN academy_courses c ON c.id = l.course_id "
+                  "WHERE l.id = ?", (lead["id"],))
+    assert lead["course"] == "Makeup Master Class (30 days)"
+    assert db.scalar("SELECT COUNT(*) FROM activities WHERE entity_type = 'academy_lead' AND entity_id = ? AND body "
+                     "LIKE 'WhatsApp answer — %'", (lead["id"],)) == 1
 
 
 def test_after_hours_answers_once(flows, db, monkeypatch):

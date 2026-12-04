@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ b.name }} · Academy{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>{{ b.name }}</h1><div class="sub">{{ b.course_name }}{% if b.start_date %} · starts {{ b.start_date }}{% endif %}{% if b.timing %} · {{ b.timing }}{% endif %}{% if b.trainer %} · trainer {{ b.trainer }}{% endif %}</div></div></div>
+{% set paid = roster|sum(attribute='paid') %}
+{% set due = roster|selectattr('due')|sum(attribute='due') %}
+<div class="kpis card">
+  <div class="kpi"><span class="small muted">Learners</span><strong>{{ roster|length }}</strong><span class="small muted">{% if b.seats %}{{ b.seats_left }} seats left{% endif %}</span></div>
+  <div class="kpi"><span class="small muted">Collected</span><strong>{{ paid|inr }}</strong></div>
+  <div class="kpi"><span class="small muted">Still due</span><strong>{{ due|inr }}</strong></div>
+</div>
+<div class="card flush"><div class="table-wrap"><table class="small">
+  <tr><th>Learner</th><th>Joined</th><th>Fee</th><th>Paid</th><th>Due</th><th>Status</th></tr>
+  {% for r in roster %}<tr><td><a href="{{ url_for('academy.lead', lead_id=r.lead_id) }}">{{ r.student_name }}</a>{% if r.nick_name %} <span class="muted">({{ r.nick_name }})</span>{% endif %}<div class="muted">{{ r.phone_normalized }}</div></td>
+    <td>{{ r.joined_on or '—' }}</td><td>{{ ((r.fee_total or 0) - (r.discount or 0))|inr if r.fee_total else '—' }}</td><td>{{ r.paid|inr }}</td>
+    <td class="{{ 'unknown' if r.due and r.due > 0 }}">{{ r.due|inr if r.due is not none else '—' }}</td><td><span class="badge {{ 'ok' if r.status == 'active' else 'grey' }}">{{ r.status }}</span></td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No learners in this batch yet.</td></tr>{% endfor %}
+</table></div></div>
+<p class="small muted">Attendance, syllabus progress and certificates for each learner come in the next step of the Academy module.</p>
+{% endblock %}

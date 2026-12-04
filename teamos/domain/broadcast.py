@@ -20,7 +20,7 @@ from ..timeutil import now_iso, now_utc, to_iso
 from .common import normalize_indian_mobile
 from .errors import PermissionDenied, ValidationError
 
-TYPES = {"seller": "Salon owners", "buyer": "Investors / buyers", "academy": "Academy inquiries", "job": "Job seekers"}
+TYPES = {"seller": "Salon owners", "buyer": "Investors / buyers", "academy": "Academy learners", "job": "Job seekers"}
 INQ_KINDS = ("academy", "job")
 OPP_STATUSES = {"active": "Active", "holding": "On hold / nurture", "closed": "Closed (win-back)"}
 MAX_ROWS = 20000
@@ -28,6 +28,10 @@ AUTO_VARS = {"name", "sender", "phone"}          # filled for every person autom
 
 
 # -- inquiries (academy / job seekers) as an audience ------------------------------------------------
+# Academy learners live in academy_leads (their stage plays the part of the status); old academy inquiries still count.
+INQ_SRC = ("(SELECT id, kind, status, city, locality, owner_id, temperature, last_contact_at, phone_normalized, "
+           "full_name, source, ref_code FROM inquiries UNION ALL SELECT id, 'academy', stage, city, NULL, counsellor_id, "
+           "temperature, last_contact_at, phone_normalized, full_name, source, ref_code FROM academy_leads)")
 def inquiry_where(filters: dict) -> tuple[str, list] | None:
     kinds = [k for k in (filters.get("kinds") or []) if k in INQ_KINDS]
     if not kinds:
@@ -46,7 +50,7 @@ def inquiry_where(filters: dict) -> tuple[str, list] | None:
             p += [kind, status]
         w.append("(" + " OR ".join(parts) + ")")
     else:
-        w.append("i.status NOT IN ('closed', 'not_interested', 'not_suitable')")
+        w.append("i.status NOT IN ('closed', 'not_interested', 'not_suitable', 'lost')")
     if (filters.get("city") or "").strip():
         w.append("LOWER(i.city) = LOWER(?)")
         p.append(filters["city"].strip())
@@ -70,7 +74,7 @@ def inquiry_count(db, filters: dict) -> int:
     q = inquiry_where(filters)
     if not q:
         return 0
-    return db.scalar("SELECT COUNT(DISTINCT i.phone_normalized) FROM inquiries i WHERE " + q[0], q[1]) or 0
+    return db.scalar("SELECT COUNT(DISTINCT i.phone_normalized) FROM " + INQ_SRC + " i WHERE " + q[0], q[1]) or 0
 
 
 def _latest(db, contact_id, purpose):
@@ -114,7 +118,7 @@ def add_inquiry_recipients(db, batch_id: int, filters: dict, actor: dict) -> int
     if not q:
         return 0
     n = 0
-    for i in db.all("SELECT i.* FROM inquiries i WHERE " + q[0] + " ORDER BY i.id", q[1]):
+    for i in db.all("SELECT i.* FROM " + INQ_SRC + " i WHERE " + q[0] + " ORDER BY i.id", q[1]):
         cid = contact_for(db, i["phone_normalized"], i["full_name"], actor, i.get("city"))
         grant(db, cid, "service_contact", f"inquiry:{i['kind']}:{i.get('source') or 'other'}", actor,
               f"{i['ref_code'] or 'Inquiry'} — they contacted us themselves")

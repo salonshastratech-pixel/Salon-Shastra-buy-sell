@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}Learners · Academy{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Learners</h1><div class="sub">Everyone who enquired about the academy — filter, search, and give learners to a counsellor.</div></div>
+  <div class="actions"><a class="btn" href="{{ url_for('academy.import_sheet') }}">⬆️ Import sheet</a><a class="btn primary" href="{{ url_for('academy.new') }}">+ New learner</a></div></div>
+
+<form method="get" class="card filters">
+  <div class="form-grid">
+    <div class="field"><label>Search</label><input name="q" value="{{ args.q or '' }}" placeholder="Name, mobile, city, AC-…"></div>
+    <div class="field"><label>Stage</label><select name="stage" data-autosubmit><option value="open">All open</option>{% for k, l in STAGES %}<option value="{{ k }}" {{ 'selected' if args.stage == k }}>{{ l }}</option>{% endfor %}<option value="all" {{ 'selected' if args.stage == 'all' }}>Everyone</option></select></div>
+    <div class="field"><label>Course</label><select name="course_id" data-autosubmit><option value="">Any</option>{% for c in courses %}<option value="{{ c.id }}" {{ 'selected' if args.course_id == c.id|string }}>{{ c.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Counsellor</label><select name="counsellor_id" data-autosubmit><option value="">Anyone</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if args.counsellor_id == u.id|string }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Hot / warm / cold</label><select name="temperature" data-autosubmit><option value="">Any</option>{% for k, l in TEMPS %}<option value="{{ k }}" {{ 'selected' if args.temperature == k }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Source</label><select name="source" data-autosubmit><option value="">Any</option>{% for s in sources %}<option value="{{ s }}" {{ 'selected' if args.source == s }}>{{ s }}</option>{% endfor %}</select></div>
+  </div>
+  <button class="btn sm">Show</button> <span class="small muted">{{ rows|length }}{{ '+' if rows|length == 500 }} learners</span>
+</form>
+
+<form method="post" class="card flush">{{ csrf() }}
+  {% if can_assign %}<div class="card-h bulk-bar"><span class="small">Give the ticked learners to</span>
+    <select name="counsellor_id" aria-label="Counsellor">{% for u in team %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select><button class="btn sm">Assign</button></div>{% endif %}
+  <div class="table-wrap"><table class="small">
+    <tr>{% if can_assign %}<th></th>{% endif %}<th>Learner</th><th>Stage</th><th>Course</th><th>Next follow-up</th><th>Counsellor</th><th>Source</th></tr>
+    {% for r in rows %}<tr>{% if can_assign %}<td><input type="checkbox" name="lead_id" value="{{ r.id }}" aria-label="Select {{ r.full_name }}"></td>{% endif %}
+      <td><a href="{{ url_for('academy.lead', lead_id=r.id) }}">{{ r.full_name }}</a><div class="muted">{{ r.phone_normalized }}{% if r.city %} · {{ r.city }}{% endif %}</div></td>
+      <td><span class="badge {{ 'ok' if r.stage in ('slot_booked', 'enrolled') else 'bad' if r.stage == 'lost' else 'grey' }}">{{ dict(STAGES).get(r.stage, r.stage) }}</span>{% if r.temperature == 'hot' %} <span class="badge bad">hot</span>{% endif %}</td>
+      <td>{{ r.course_name or r.course_text or '—' }}</td>
+      <td class="{{ 'unknown' if r.next_follow_up_at and r.next_follow_up_at < now_iso() }}">{{ r.next_follow_up_at|ist('%d %b, %I:%M %p') if r.next_follow_up_at else '—' }}</td>
+      <td>{{ r.counsellor_name or '—' }}</td><td class="muted">{{ r.source or '' }}</td></tr>
+    {% else %}<tr><td colspan="7" class="empty">No learners here yet. <a href="{{ url_for('academy.import_sheet') }}">Import your sheet</a>.</td></tr>{% endfor %}
+  </table></div>
+</form>
+{% endblock %}

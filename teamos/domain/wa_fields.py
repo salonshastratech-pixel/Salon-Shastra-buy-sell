@@ -57,9 +57,35 @@ def save(db, opp: dict | None, inq: dict | None, field: str, answer: str, owner:
     """Put the answer into the record's own fields where they are still empty. Returns what was saved (labels)."""
     if opp:
         return _opp(db, opp, field, answer, owner)
+    if inq and inq.get("_entity") == "academy_lead":
+        return _academy(db, inq, field, answer)
     if inq:
         return _inquiry(db, inq, field, answer)
     return []
+
+
+def _academy(db, ref, field, answer) -> list[str]:
+    from . import academy as AC
+    lead = db.one("SELECT * FROM academy_leads WHERE id = ?", (ref["id"],))
+    upd, saved = {}, []
+    if field == "name" and (empty(lead["full_name"]) or lead["full_name"] in ("Academy enquiry", "WhatsApp enquiry")):
+        upd["full_name"], _ = answer[:120], saved.append("Name")
+    elif field in ("city", "area") and empty(lead.get("city")):
+        upd["city"], _ = answer.split(",")[0].strip()[:80], saved.append("City")
+    elif field == "course" and not lead.get("course_id"):
+        upd["course_text"] = answer[:120]
+        cid = AC.course_for_text(db, answer)
+        if cid:
+            upd["course_id"] = cid
+        saved.append("Course")
+    elif field == "experience" and empty(lead.get("experience")):
+        upd["experience"], _ = answer[:120], saved.append("Experience")
+    elif field == "timeline" and empty(lead.get("batch_text")):
+        upd["batch_text"], _ = answer[:80], saved.append("Wants to join")
+    if upd:
+        upd["updated_at"] = now_iso()
+        db.update("academy_leads", lead["id"], upd)
+    return saved
 
 
 def _opp(db, opp, field, answer, owner) -> list[str]:

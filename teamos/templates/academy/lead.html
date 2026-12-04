@@ -1,0 +1,98 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}{{ ld.full_name }} · Academy{% endblock %}
+{% block content %}
+<div class="ph"><div>
+  <h1>{{ ld.full_name }}</h1>
+  <div class="sub inline"><span class="badge {{ 'ok' if ld.stage in ('slot_booked', 'enrolled') else 'bad' if ld.stage == 'lost' else 'info' }}">{{ ld.stage_label }}</span>
+    <span class="badge {{ 'bad' if ld.temperature == 'hot' else 'grey' }}">{{ ld.temperature or 'warm' }}</span>
+    {{ ld.ref_code }} · {{ ld.course_name or ld.course_text or 'course not known yet' }}{% if ld.city %} · {{ ld.city }}{% endif %} · counsellor {{ ld.counsellor_name or '—' }}</div></div>
+  <div class="actions"><a class="btn primary" href="{{ ld.phone_normalized|tel }}">📞 {{ ld.phone_normalized }}</a>
+    <a class="btn" href="https://wa.me/{{ (ld.phone_normalized or '')|replace('+', '') }}" target="_blank" rel="noopener">WhatsApp</a></div></div>
+
+{% if ld.next_follow_up_at %}<div class="flash {{ 'error' if ld.next_follow_up_at < now_iso() else 'ok' }} small">Next follow-up: <strong>{{ ld.next_follow_up_at|ist('%a %d %b, %I:%M %p') }}</strong>{% if ld.visit_at %} · visit {{ ld.visit_at|ist('%a %d %b, %I:%M %p') }}{% endif %}</div>{% endif %}
+
+<div class="split">
+<div>
+  {% if ld.stage not in ('enrolled', 'lost') %}
+  <div class="card script-card" id="script"><div class="card-h"><h2>🗣️ What to say</h2></div>
+    <p class="script-goal"><strong>Goal of this call:</strong> {{ sc.goal }}</p>
+    <p class="script-open">“{{ sc.opener }}”</p>
+    {% if sc.ask %}<h3>Ask (still unknown)</h3><ul class="script-list">{% for q in sc.ask %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+    {% if sc.pitch %}<h3>Say</h3><ul class="script-list">{% for x in sc.pitch %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    <details class="disclose"><summary>If they say…</summary><dl class="objections">{% for q, a in sc.objections %}<dt>{{ q }}</dt><dd>{{ a }}</dd>{% endfor %}</dl></details>
+    {% if sc.last %}<p class="small muted">Last time ({{ sc.last.at|rel }}): {{ sc.last.body }}</p>{% endif %}
+  </div>
+  {% endif %}
+
+  <form method="post" class="card" id="call">{{ csrf() }}<input type="hidden" name="action" value="call">
+    <h2>Log the call</h2>
+    <div class="field"><label>How did it go?</label>
+      <div class="chips outcome-chips">{% for k, l in OUTCOMES %}<label class="chip"><input type="radio" name="outcome" value="{{ k }}" required data-suggest-stage="{{ suggested[k] }}"> {{ l }}</label>{% endfor %}</div></div>
+    <div class="form-grid">
+      <div class="field"><label>Stage now</label><select name="stage" data-stage-select>{% for k, l in STAGES %}<option value="{{ k }}" {{ 'selected' if k == ld.stage }}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Next follow-up</label><input type="datetime-local" name="next_follow_up_at"><span class="help">Required while open. Not answering? Leave it empty — TeamOS plans the retry.</span></div>
+      <div class="field"><label>Hot / warm / cold</label><select name="temperature">{% for k, l in TEMPS %}<option value="{{ k }}" {{ 'selected' if k == (ld.temperature or 'warm') }}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Course</label><select name="course_id"><option value="">—</option>{% for c in courses %}<option value="{{ c.id }}" {{ 'selected' if c.id == ld.course_id }}>{{ c.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Who decides</label><select name="decision_maker"><option value="">—</option>{% for k, l in DECIDERS %}<option value="{{ k }}" {{ 'selected' if k == ld.decision_maker }}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Visit / demo (when booked)</label><input type="datetime-local" name="visit_at"></div>
+    </div>
+    <details class="disclose"><summary>More details learned</summary><div class="form-grid">
+      <div class="field"><label>What they do now</label><input name="profile" list="profiles" value="{{ ld.profile or '' }}"><datalist id="profiles">{% for p in PROFILES %}<option value="{{ p }}">{% endfor %}</datalist></div>
+      <div class="field"><label>Experience</label><input name="experience" value="{{ ld.experience or '' }}" placeholder="e.g. 2 years"></div>
+      <div class="field"><label>Age</label><input name="age" value="{{ ld.age or '' }}"></div>
+      <div class="field"><label>Education</label><input name="education" value="{{ ld.education or '' }}"></div>
+      <div class="field"><label>City / area</label><input name="city" value="{{ ld.city or '' }}"></div>
+      <div class="field"><label>Preferred batch</label><input name="batch_text" value="{{ ld.batch_text or '' }}" placeholder="e.g. Nov 12 batch / weekends"></div>
+    </div></details>
+    <div class="field" data-lost-only><label>If lost — why</label><select name="lost_reason"><option value="">—</option>{% for r in LOST %}<option>{{ r }}</option>{% endfor %}</select></div>
+    <div class="field"><label>What happened</label><textarea name="note" rows="3" data-voice placeholder="What they said, what you promised (Telugu / English is fine)"></textarea></div>
+    <div class="inline"><button class="btn primary">Save call</button>
+      <button class="btn" name="go_next" value="1">Save & next learner →</button></div>
+    <p class="small muted">After saving, the right WhatsApp goes automatically from the company number, signed by the counsellor with their number (not answering → “please call me back”; visit booked → confirmation; first real talk → course follow-up).</p>
+  </form>
+
+  <div class="card" id="timeline"><h2>Timeline</h2>
+    <form method="post" class="inline note-form">{{ csrf() }}<input type="hidden" name="action" value="note"><input name="body" placeholder="Add a note…" data-voice aria-label="Note"><button class="btn sm">Add</button></form>
+    <ul class="timeline">{% for a in tl %}<li><span class="small muted">{{ a.at|ist('%d %b, %I:%M %p') }}{% if a.actor_name %} · {{ a.actor_name }}{% endif %}</span>
+      <div>{% if a.kind == 'call' %}📞 {% elif a.kind == 'stage_change' %}➡️ {% elif a.kind == 'system' %}⚙️ {% endif %}{{ a.body or '' }}</div></li>
+    {% else %}<li class="empty">Nothing yet.</li>{% endfor %}</ul></div>
+</div>
+<div>
+  <div class="card"><h2>Details</h2><table class="small kv">
+    <tr><td>Mobile</td><td>{{ ld.phone_normalized }}</td></tr>
+    <tr><td>Course</td><td>{{ ld.course_name or ld.course_text or '—' }}{% if ld.batch_text %} · {{ ld.batch_text }}{% endif %}</td></tr>
+    <tr><td>Now</td><td>{{ ld.profile or '—' }}{% if ld.experience %} · {{ ld.experience }} exp{% endif %}</td></tr>
+    <tr><td>Age · education</td><td>{{ ld.age or '—' }} · {{ ld.education or '—' }}</td></tr>
+    <tr><td>Decides</td><td>{{ dict(DECIDERS).get(ld.decision_maker, '—') if ld.decision_maker else '—' }}</td></tr>
+    <tr><td>Source</td><td>{{ ld.source or '—' }}</td></tr>
+    <tr><td>Calls</td><td>{{ ld.attempts }} ({{ ld.connected_calls }} connected){% if ld.last_contact_at %} · last {{ ld.last_contact_at|rel }}{% endif %}</td></tr>
+    {% if ld.lost_reason %}<tr><td>Lost because</td><td>{{ ld.lost_reason }}</td></tr>{% endif %}
+  </table>
+  {% if can_assign %}<form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="assign"><select name="counsellor_id" aria-label="Counsellor">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == ld.counsellor_id }}>{{ u.full_name }}</option>{% endfor %}</select><button class="btn sm">Change counsellor</button></form>{% endif %}</div>
+
+  <div class="card" id="payment"><h2>Fees</h2>
+    {% if money.enrolment %}<p class="small">Enrolled {{ money.enrolment.joined_on }}{% if money.payable is not none %} · fee {{ money.payable|inr }}{% endif %} · paid <strong>{{ money.paid|inr }}</strong>{% if money.due is not none %} · <strong class="{{ 'unknown' if money.due > 0 }}">{{ money.due|inr }} due</strong>{% endif %}</p>
+    {% else %}<p class="small">Paid so far: <strong>{{ money.paid|inr }}</strong>{% if ld.registration_fee %} · registration is {{ ld.registration_fee|inr }}{% endif %}</p>{% endif %}
+    {% if money.payments %}<ul class="tasks">{% for p in money.payments %}<li class="task"><div class="small">{{ p.paid_on }} · <strong>{{ p.amount|inr }}</strong> · {{ p.kind }} · {{ p.mode }}{% if p.by_name %} · {{ p.by_name }}{% endif %}</div></li>{% endfor %}</ul>{% endif %}
+    <form method="post" class="form-grid">{{ csrf() }}<input type="hidden" name="action" value="payment">
+      <div class="field"><label>Amount</label><input name="amount" inputmode="numeric" required placeholder="5000"></div>
+      <div class="field"><label>For</label><select name="kind"><option value="registration" {{ 'selected' if not money.paid }}>Registration (books the slot)</option><option value="instalment" {{ 'selected' if money.paid }}>Instalment</option><option value="other">Other</option></select></div>
+      <div class="field"><label>Mode</label><select name="mode">{% for k, l in MODES %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Date</label><input type="date" name="paid_on"></div>
+      <div class="field full"><button class="btn">Record payment</button></div></form></div>
+
+  {% if ld.stage != 'enrolled' %}
+  <form method="post" class="card" id="enrol">{{ csrf() }}<input type="hidden" name="action" value="enrol"><h2>Enrol in a batch</h2>
+    <div class="form-grid">
+      <div class="field full"><label>Batch</label><select name="batch_id" required><option value="">—</option>{% for b in batches %}<option value="{{ b.id }}" {{ 'selected' if b.course_id == ld.course_id and loop.first }}>{{ b.name }}{% if b.seats_left is not none %} ({{ b.seats_left }} seats left){% endif %}</option>{% endfor %}</select></div>
+      <div class="field"><label>Total fee</label><input name="fee_total" inputmode="numeric" value="{{ ld.course_fee or '' }}"></div>
+      <div class="field"><label>Discount</label><input name="discount" inputmode="numeric"></div>
+      <div class="field"><label>Joining date</label><input type="date" name="joined_on"></div>
+      <div class="field"><label>Paid now (optional)</label><input name="amount" inputmode="numeric"></div>
+      <div class="field"><label>Mode</label><select name="mode">{% for k, l in MODES %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    </div>
+    <button class="btn primary">Enrol</button> <a class="small" href="{{ url_for('academy.courses') }}">Add a batch</a></form>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}Import · Academy{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Import academy sheets</h1><div class="sub">Your counselling sheets, lead lists and batch / fee sheets — as an Excel / CSV file or a Google Sheets link. Nothing is saved until you press Import.</div></div></div>
+
+{% if not up %}
+<form method="post" enctype="multipart/form-data" class="card">{{ csrf() }}<input type="hidden" name="action" value="upload">
+  {% if error %}<p class="flash error small">{{ error }}</p>{% endif %}
+  <div class="form-grid">
+    <div class="field"><label>Excel / CSV file</label><input type="file" name="file" accept=".xlsx,.csv"></div>
+    <div class="field"><label>…or a Google Sheets link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url"></div>
+  </div>
+  <button class="btn primary">Read the sheet →</button>
+  <p class="small muted">The Google Sheet must be shared as “Anyone with the link can view”. Every tab is read; you choose which to import next.</p>
+</form>
+{% else %}
+<form method="post" class="card">{{ csrf() }}<input type="hidden" name="action" value="run"><input type="hidden" name="uid" value="{{ up.id }}">
+  <h2>{{ up.filename }}</h2>
+  <div class="table-wrap"><table class="small">
+    <tr><th>Import</th><th>Tab</th><th>Looks like</th><th>People</th><th>New</th><th>Already in Academy</th><th>Counsellor</th></tr>
+    {% for t in plan %}<tr>
+      <td><input type="checkbox" name="tab" value="{{ t.name }}" {{ 'checked' if t.kind != 'skip' and t.people }} {{ 'disabled' if t.kind == 'skip' }} aria-label="Import {{ t.name }}"></td>
+      <td><strong>{{ t.name }}</strong><div class="muted">{{ t.rows }} rows{% if t.dups %} · {{ t.dups }} repeated numbers{% endif %}</div></td>
+      <td>{{ {'counselling': 'Counselling sheet', 'contacts': 'Lead list', 'fees': 'Batch & fees', 'skip': 'Not recognised'}[t.kind] }}</td>
+      <td>{{ t.people }}</td><td>{{ t.new }}</td><td>{{ t.existing }}</td>
+      <td>{% if t.owner_from_tab %}{{ (team|selectattr('id', 'equalto', t.owner_id)|first).full_name }} <span class="muted">(from the tab name)</span>{% else %}the default below{% endif %}</td></tr>{% endfor %}
+  </table></div>
+  <div class="form-grid">
+    <div class="field"><label>Default counsellor (tabs not named after a person)</label><select name="counsellor_id">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == counsellor }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+  </div>
+  <button class="btn primary">Import the ticked tabs</button> <a class="btn" href="{{ url_for('academy.import_sheet') }}">Choose another file</a>
+  <p class="small muted">Numbers already in the Academy are not duplicated: empty details are filled, remarks go on the timeline and the stage only moves forward. Old follow-up dates do not flood today's call list — warm and hot learners in counselling come back today; the rest wait in “All learners”.</p>
+</form>
+{% endif %}
+{% endblock %}

@@ -72,12 +72,13 @@ def test_more_info_from_a_franchise_ad_shows_the_investor_options(wa, db):
     assert o["kind"] == "buyer" and "Click-to-WhatsApp ad" in (o["source_detail"] or "")
 
 
-def test_more_info_from_an_academy_ad_makes_an_academy_inquiry(wa, db):
+def test_more_info_from_an_academy_ad_makes_an_academy_learner(wa, db):
     out = send(wa, db, "919300770002", MORE, name="Priya",
-               referral={"source_type": "ad", "headline": "Beautician course with certificate", "ctwa_clid": "x2"})
+               referral={"source_type": "ad", "headline": "Makeup course with certificate", "ctwa_clid": "x2"})
     assert out[-1]["template_key"] == "flow:academy_menu"
-    inq = db.one("SELECT * FROM inquiries WHERE phone_normalized = '+919300770002'")
-    assert inq and inq["kind"] == "academy" and inq["source"] == "meta_ad" and "Beautician course" in inq["notes"]
+    lead = db.one("SELECT * FROM academy_leads WHERE phone_normalized = '+919300770002'")
+    assert lead and lead["source"] == "meta_ad" and "Makeup course" in lead["source_detail"]
+    assert db.scalar("SELECT name FROM academy_courses WHERE id = ?", (lead["course_id"],)) == "Makeup Master Class (30 days)"
     assert not opp_of(db, "919300770002")                              # never a buyer lead by mistake
 
 
@@ -179,14 +180,15 @@ def test_answers_land_in_the_salon_listing_and_never_overwrite(wa, db):
     assert any("Expected price: 50 lakh (kept as a note)" in n for n in notes)
 
 
-def test_academy_answers_fill_the_inquiry(wa, db):
+def test_academy_answers_fill_the_learner(wa, db):
     num = "919300770010"
     send(wa, db, num, "makeup course fees", name="Neha")
     tap(wa, db, num, "academy_menu", "Quick details")
     send(wa, db, num, "Makeup artistry")
     send(wa, db, num, "next month")
-    inq = db.one("SELECT * FROM inquiries WHERE phone_normalized = ?", ("+" + num,))
-    assert inq["interest"] == "Makeup artistry" and inq["join_when"] == "next month"
+    lead = db.one("SELECT l.*, c.name AS course FROM academy_leads l LEFT JOIN academy_courses c ON c.id = l.course_id "
+                  "WHERE l.phone_normalized = ?", ("+" + num,))
+    assert lead["course"] == "Makeup Master Class (30 days)" and lead["batch_text"] == "next month"
 
 
 def test_matcher_handles_how_people_really_write():

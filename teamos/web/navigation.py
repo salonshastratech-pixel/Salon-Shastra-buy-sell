@@ -44,11 +44,17 @@ MODULES = [
         ("Needs review", "buyers.index", {"queue": "criteria"}, "crm.view"),
         ("+ New buyer", "buyers.new", {}, "crm.create"),
     ]},
+    {"key": "academy", "label": "Academy", "icon": "cap", "pages": [
+        ("Today's calls", "academy.index", {}, "crm.view"),
+        ("All learners", "academy.leads", {}, "crm.view"),
+        ("Courses & batches", "academy.courses", {}, "crm.view"),
+        ("Import", "academy.import_sheet", {}, "crm.import"),
+        ("+ New learner", "academy.new", {}, "crm.create"),
+    ]},
     {"key": "others", "label": "Others", "icon": "inbox", "pages": [
         ("All inquiries", "others.index", {}, "crm.view"),
-        ("Academy inquiries", "others.index", {"kind": "academy"}, "crm.view"),
         ("Job inquiries", "others.index", {"kind": "job"}, "crm.view"),
-        ("+ Academy inquiry", "others.new", {"kind": "academy"}, "crm.create"),
+        ("Old academy inquiries", "others.index", {"kind": "academy"}, "crm.view"),
         ("+ Job inquiry", "others.new", {"kind": "job"}, "crm.create"),
     ]},
     {"key": "deals", "label": "Matching & deals", "icon": "link", "pages": [
@@ -94,7 +100,7 @@ ENDPOINT_MODULE = {
     "main.team_board": "team", "team.": "team", "improve.hand_over": "team",
     "sellers.": "owners", "pilot.": "owners", "workflow.progress_preview": "owners",
     "buyers.": "buyers", "investor.": "buyers",
-    "matches.": "deals", "deals.": "deals", "others.": "others",
+    "matches.": "deals", "deals.": "deals", "others.": "others", "academy.": "academy",
     "work.mine": "today", "work.status": "today", "work.team": "team",
     "inbox.": "talk", "forms.": "talk",
     "reports.": "reports", "workflow.sources": "reports", "improve.learning": "reports",
@@ -104,6 +110,7 @@ ENDPOINT_MODULE = {
 # detail pages: where "up" goes when there is no earlier page to return to
 PARENT = {
     "others.detail": "others.index", "others.new": "others.index",
+    "academy.lead": "academy.leads", "academy.new": "academy.leads", "academy.batch": "academy.courses",
     "sellers.detail": "sellers.index", "sellers.new": "sellers.index", "buyers.detail": "buyers.index",
     "buyers.new": "buyers.index", "deals.detail": "deals.index", "matches.detail": "matches.desk",
     "tasks.detail": "tasks.index", "inbox.thread": "inbox.index", "inbox.batch": "inbox.batches",

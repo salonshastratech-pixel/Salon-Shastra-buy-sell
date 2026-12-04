@@ -1367,3 +1367,26 @@ html[data-theme="dark"] .wa-btn { background: #202c33; color: #53bdeb; }
 .pick-group[hidden] { display: none; }
 .live-count { margin: 8px 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--surface); border: 1px dashed var(--line); }
 .live-count strong { font-size: 17px; }
+
+/* Academy */
+.script-card { border-left: 4px solid var(--primary); }
+.script-goal { margin: 0 0 8px; }
+.script-open { font-style: italic; padding: 8px 12px; border-radius: 8px; background: var(--surface); margin: 0 0 8px; }
+.script-list { margin: 4px 0 10px; padding-left: 20px; }
+.script-list li { margin: 3px 0; }
+.objections dt { font-weight: 600; margin-top: 8px; }
+.objections dd { margin: 2px 0 0 0; }
+.call-queue .prio-0 .t a, .call-queue .prio-1 .t a { color: var(--bad, #c0392b); }
+.funnel { display: grid; gap: 6px; }
+.funnel-row { display: grid; grid-template-columns: 130px 1fr 40px; gap: 8px; align-items: center; color: var(--text); text-decoration: none; font-size: 13px; }
+.funnel-row .bar { height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.funnel-row .bar > span { display: block; height: 100%; background: var(--primary); }
+.funnel-row b { text-align: right; }
+.outcome-chips .chip { font-size: 14px; padding: 7px 12px; }
+.kv td:first-child { color: var(--muted); padding-right: 12px; white-space: nowrap; }
+.bulk-bar { gap: 8px; flex-wrap: wrap; padding: 8px 12px; }
+.note-form { margin-bottom: 10px; gap: 6px; }
+.note-form input { flex: 1; }
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.timeline li { padding-bottom: 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+[data-lost-only][hidden] { display: none; }

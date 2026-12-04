@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Academy{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Academy — today's calls</h1>
+  <div class="sub">{% if everyone %}Everyone's learners{% else %}Your learners{% endif %}, most important first. Open a learner to see what to say, log the call, and go straight to the next one.</div></div>
+  <div class="actions">{% if team %}<form method="get" class="inline"><select name="who" aria-label="Whose calls" data-autosubmit>
+      <option value="">My calls</option><option value="all" {{ 'selected' if everyone }}>Everyone</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if uid == u.id and not everyone and uid != current_user.id }}>{{ u.full_name }}</option>{% endfor %}</select><noscript><button class="btn sm">Show</button></noscript></form>{% endif %}
+    <a class="btn primary" href="{{ url_for('academy.new') }}">+ New learner</a></div></div>
+
+<div class="kpis card">
+  <div class="kpi"><span class="small muted">Calls today</span><strong>{{ d.calls_today }}</strong><span class="small muted">{% if d.connect_rate is not none %}{{ d.connect_rate }}% connected{% endif %}</span></div>
+  <div class="kpi"><span class="small muted">To call now</span><strong>{{ queue|length }}</strong><span class="small muted">{{ queue|selectattr('priority', 'le', 1)|list|length }} urgent</span></div>
+  <div class="kpi"><span class="small muted">Open learners</span><strong>{{ '{:,}'.format(d.open) }}</strong></div>
+  <div class="kpi"><span class="small muted">Visits booked</span><strong>{{ d.funnel.visit_booked }}</strong></div>
+  <div class="kpi"><span class="small muted">Slots booked</span><strong>{{ d.funnel.slot_booked }}</strong></div>
+  <div class="kpi"><span class="small muted">Enrolled</span><strong>{{ d.enrolled }}</strong></div>
+  <div class="kpi"><span class="small muted">Fees · 30 days</span><strong>{{ d.collected|inr }}</strong><span class="small muted">{{ d.due_payments|inr }} still due</span></div>
+</div>
+
+<div class="split day-split">
+  <div>
+    <div class="card flush" id="queue"><div class="card-h"><h2>&nbsp;&nbsp;Call now</h2><span class="small muted">{{ queue|length }} learners</span></div>
+      <ul class="tasks call-queue">{% for r in queue %}
+        <li class="task prio-{{ r.priority }}"><div>
+          <div class="t"><a href="{{ url_for('academy.lead', lead_id=r.id) }}#call">{{ r.full_name }}</a>
+            <span class="badge {{ 'bad' if r.temperature == 'hot' else 'grey' }}">{{ r.temperature or 'warm' }}</span> <span class="small muted">{{ r.stage_label }}{% if r.course_name %} · {{ r.course_name }}{% endif %}</span></div>
+          <div class="meta">{{ r.why }}{% if r.city %} · {{ r.city }}{% endif %}{% if r.attempts %} · {{ r.attempts }} call{{ 's' if r.attempts > 1 }} so far{% endif %}</div></div>
+          <div class="inline"><a class="btn sm" href="{{ r.phone_normalized|tel }}">📞 Call</a><a class="btn sm primary" href="{{ url_for('academy.lead', lead_id=r.id) }}#call">Open</a></div></li>
+      {% else %}<li class="empty">Nobody to call right now. 🎉 Pick up learners on hold, or import new leads.</li>{% endfor %}</ul></div>
+  </div>
+  <div>
+    <div class="card"><h2>Admissions funnel</h2>
+      {% set top = d.funnel.values()|max if d.funnel.values()|max else 1 %}
+      <div class="funnel">{% for k in FUNNEL %}<a class="funnel-row" href="{{ url_for('academy.leads', stage=k) }}"><span>{{ STAGES[k] }}</span><span class="bar"><span style="width: {{ (100 * d.funnel[k] / top)|round }}%"></span></span><b>{{ d.funnel[k] }}</b></a>{% endfor %}</div></div>
+    {% if batches %}<div class="card"><h2>Upcoming & running batches</h2>
+      <ul class="tasks">{% for b in batches %}<li class="task"><div><div class="t small"><a href="{{ url_for('academy.batch', batch_id=b.id) }}">{{ b.name }}</a></div><div class="meta">{{ b.course_name }}{% if b.start_date %} · starts {{ b.start_date }}{% endif %} · {{ b.enrolled }} enrolled{% if b.seats_left is not none %} · {{ b.seats_left }} seats left{% endif %}</div></div></li>{% endfor %}</ul></div>{% endif %}
+    {% if d.by_source %}<details class="card disclose" open><summary>Which lead source converts</summary>
+      <div class="table-wrap"><table class="small"><tr><th>Source</th><th>Leads</th><th>Slot / enrolled</th><th>Lost</th></tr>
+      {% for s in d.by_source[:12] %}<tr><td>{{ s.source }}</td><td>{{ s.leads }}</td><td>{{ s.won }} ({{ s.rate }}%)</td><td>{{ s.lost }}</td></tr>{% endfor %}</table></div></details>{% endif %}
+    {% if d.team %}<details class="card disclose"><summary>Counsellors</summary>
+      <div class="table-wrap"><table class="small"><tr><th>Counsellor</th><th>Open</th><th>Overdue</th><th>Enrolled</th></tr>
+      {% for t in d.team %}<tr><td><a href="{{ url_for('academy.index', who=t.id) }}">{{ t.full_name }}</a></td><td>{{ t.open_leads }}</td><td>{{ t.overdue }}</td><td>{{ t.enrolled }}</td></tr>{% endfor %}</table></div></details>{% endif %}
+    {% if d.lost_reasons %}<details class="card disclose"><summary>Why learners are lost</summary>
+      <ul class="tasks">{% for r in d.lost_reasons %}<li class="task"><div class="small">{{ r.reason }} — <b>{{ r.n }}</b></div></li>{% endfor %}</ul></details>{% endif %}
+  </div>
+</div>
+{% endblock %}

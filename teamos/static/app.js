@@ -865,3 +865,21 @@ document.addEventListener("click", function (e) {
   sync();
   if (kinds().length) count();
 })();
+
+// Academy call form: an outcome pre-selects the sensible next stage; "lost" asks why
+(function () {
+  var form = document.getElementById('call');
+  if (!form || !form.querySelector('[data-stage-select]')) return;
+  var stage = form.querySelector('[data-stage-select]');
+  var lost = form.querySelector('[data-lost-only]');
+  function syncLost() { if (lost) lost.hidden = stage.value !== 'lost'; }
+  form.querySelectorAll('input[name="outcome"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      var s = r.getAttribute('data-suggest-stage');
+      if (s) stage.value = s;
+      syncLost();
+    });
+  });
+  stage.addEventListener('change', syncLost);
+  syncLost();
+})();

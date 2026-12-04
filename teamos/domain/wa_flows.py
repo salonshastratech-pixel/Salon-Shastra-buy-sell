@@ -381,7 +381,27 @@ def _contact_bits(db, conv: dict) -> tuple[dict | None, dict | None]:
                  "AND o.status <> 'closed' ORDER BY o.id DESC LIMIT 1", (conv["phone"], conv["phone"]))
     inq = None if opp else db.one("SELECT * FROM inquiries WHERE (phone_normalized = ? OR alt_phone = ?) ORDER BY id "
                                   "DESC LIMIT 1", (conv["phone"], conv["phone"]))
+    if not opp and not inq:
+        inq = academy_bits(db, conv["phone"])
     return opp, inq
+
+
+def academy_bits(db, phone: str) -> dict | None:
+    """An Academy learner, shaped like an inquiry for the flows (kind 'academy', the counsellor as owner)."""
+    from . import academy as AC
+    lead = AC.find_by_phone(db, phone)
+    if not lead:
+        return None
+    return {"_entity": AC.ENTITY, "id": lead["id"], "kind": "academy", "owner_id": lead.get("counsellor_id"),
+            "full_name": lead["full_name"], "phone_normalized": lead["phone_normalized"], "city": lead.get("city")}
+
+
+def _etype(inq: dict) -> str:
+    return inq.get("_entity") or "inquiry"
+
+
+def _inq_link(inq: dict) -> str:
+    return f"/academy/leads/{inq['id']}" if inq.get("_entity") else f"/inquiries/{inq['id']}"
 
 
 def _advisor(db, opp, inq) -> dict | None:
@@ -570,7 +590,7 @@ def save_answer(db, conv, st: dict, text: str, profile_name=None) -> str:
         name = (opp or {}).get("contact_name") or (inq or {}).get("full_name") or profile_name or conv["phone"]
         if owner:
             link = f"/{'buyers' if opp and opp['kind'] == 'buyer' else 'sellers'}/{opp['id']}" if opp else \
-                (f"/inquiries/{inq['id']}" if inq else f"/inbox/{conv['id']}")
+                (_inq_link(inq) if inq else f"/inbox/{conv['id']}")
             T.notify(db, owner, "hot_lead", f"{name} shared their details on WhatsApp — call them", link)
     return "skipped" if skipped else "answer saved"
 
@@ -652,14 +672,14 @@ def _note(db, opp, inq, text) -> None:
     if opp:
         T.add_activity(db, None, "opportunity", opp["id"], "system", text)
     elif inq:
-        T.add_activity(db, None, "inquiry", inq["id"], "system", text)
+        T.add_activity(db, None, _etype(inq), inq["id"], "system", text)
 
 
 def _task(db, opp, inq, title, priority, minutes) -> None:
     owner = (opp or {}).get("primary_owner_id") or (inq or {}).get("owner_id")
     if not owner:
         return
-    etype, eid = ("opportunity", opp["id"]) if opp else ("inquiry", inq["id"])
+    etype, eid = ("opportunity", opp["id"]) if opp else (_etype(inq), inq["id"])
     if db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = ? AND entity_id = ? AND status = 'open' AND title = ?",
                  (etype, eid, title)):
         return
@@ -671,7 +691,7 @@ def _callback(db, conv, opp, inq, profile_name) -> None:
     if not opp and not inq:
         send_step(db, conv, "start", profile_name, force=True)
         return
-    etype, eid = ("opportunity", opp["id"]) if opp else ("inquiry", inq["id"])
+    etype, eid = ("opportunity", opp["id"]) if opp else (_etype(inq), inq["id"])
     if not db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = ? AND entity_id = ? AND status = 'open' AND "
                      "title LIKE 'Replied on WhatsApp%'", (etype, eid)):     # the inbox may have made one already
         _task(db, opp, inq, "Asked for a call on WhatsApp — call now", "high", 30)
@@ -679,7 +699,7 @@ def _callback(db, conv, opp, inq, profile_name) -> None:
     if owner:
         name = (opp or {}).get("contact_name") or (inq or {}).get("full_name")
         link = f"/{'buyers' if opp and opp['kind'] == 'buyer' else 'sellers'}/{opp['id']}" if opp else \
-            f"/inquiries/{inq['id']}"
+            _inq_link(inq)
         T.notify(db, owner, "hot_lead", f"{name} asked for a call on WhatsApp — call now", link)
     send_step(db, conv, "callback_booked", profile_name, force=True)
 
@@ -695,6 +715,9 @@ def _send_form(db, conv, opp, inq, profile_name) -> None:
                                 "Need a new one? Reply *call me* and your advisor will help.", opp)
             else:
                 _callback(db, conv, opp, inq, profile_name)
+        return
+    if inq and inq.get("_entity"):                 # Academy learners have no web form: their counsellor calls
+        _callback(db, conv, opp, inq, profile_name)
         return
     if inq:
         _text(db, conv, f"Please share your details here: {W.link_base()}/f/{inq['kind']} — it takes 2 minutes. "
@@ -727,6 +750,10 @@ def create_for_category(db, conv, kind: str, profile_name: str | None, from_ad: 
                                   ("Click-to-WhatsApp ad: " + from_ad) if from_ad else
                                   ("WhatsApp chat — chose “" + {"seller": "I own a salon",
                                                                 "buyer": "I want to invest / own a salon"}[kind] + "”"))
+        return
+    if kind == "academy":
+        from . import academy as AC
+        AC.lead_from_whatsapp(db, conv, profile_name, from_ad)
         return
     from . import inquiries as Q
     from .progress import round_robin
@@ -818,7 +845,7 @@ def _template_followup(db, conv, opp, inq) -> bool:
         BC.grant(db, cid, "service_contact", f"inquiry:{inq['kind']}:whatsapp", who, "They wrote to us on WhatsApp")
         target = {"id": None, "contact_id": cid, "contact_name": inq["full_name"]}
     shared = db.scalar("SELECT COUNT(*) FROM activities WHERE entity_type = ? AND entity_id = ? AND body LIKE "
-                       "'WhatsApp answer —%'", ("opportunity" if opp else "inquiry", (opp or inq)["id"]))
+                       "'WhatsApp answer —%'", ("opportunity" if opp else _etype(inq), (opp or inq)["id"]))
     key = "details_pending" if shared else "enquiry_followup"
     keys = [f"{key}_direct"]
     v = {**W.variables_for(db, who, target), "topic": TOPIC.get(kind, "Salon Shastra")}

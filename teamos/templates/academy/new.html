@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}New learner · Academy{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>New learner</h1><div class="sub">A walk-in, a call or a referral. The first call goes on the counsellor's list straight away.</div></div></div>
+<form method="post" class="card">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label>Name</label><input name="full_name" required value="{{ form.full_name or '' }}"></div>
+    <div class="field"><label>Mobile</label><input name="phone" required inputmode="tel" value="{{ form.phone or '' }}" placeholder="98xxxxxxxx"></div>
+    <div class="field"><label>Course</label><select name="course_id"><option value="">Not sure yet</option>{% for c in courses %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>What they do now</label><input name="profile" list="profiles" value="{{ form.profile or '' }}"><datalist id="profiles">{% for p in PROFILES %}<option value="{{ p }}">{% endfor %}</datalist></div>
+    <div class="field"><label>City / area</label><input name="city" value="{{ form.city or '' }}"></div>
+    <div class="field"><label>Hot / warm / cold</label><select name="temperature">{% for k, l in TEMPS %}<option value="{{ k }}" {{ 'selected' if k == 'warm' }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Who decides</label><select name="decision_maker"><option value="">—</option>{% for k, l in DECIDERS %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Source</label><select name="source">{% for s in ['walk_in', 'incoming_call', 'whatsapp', 'meta_ad', 'referral', 'website', 'other'] %}<option value="{{ s }}">{{ s|replace('_', ' ')|capitalize }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Counsellor</label><select name="counsellor_id">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == current_user.id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+  </div>
+  <button class="btn primary">Add learner</button>
+</form>
+{% endblock %}
