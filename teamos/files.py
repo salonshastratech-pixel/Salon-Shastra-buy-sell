@@ -31,10 +31,16 @@ class UploadRejected(Exception):
 
 def _fernet():
     key = current_app.config.get("FILES_KEY") or os.environ.get("FILES_KEY")
+    if isinstance(key, bytes):
+        key = key.decode()
+    # a key pasted into a dashboard often picks up spaces, a line break or quote marks around it
+    key = (key or "").strip().strip("\"'").strip()
+    if key.upper().startswith("FILES_KEY="):
+        key = key.split("=", 1)[1].strip().strip("\"'").strip()
     if not key:
         return None
     from cryptography.fernet import Fernet
-    return Fernet(key.encode() if isinstance(key, str) else key)
+    return Fernet(key.encode())
 
 
 def uploads_enabled() -> bool:

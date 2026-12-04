@@ -151,6 +151,18 @@ def test_healthz_stays_up_with_a_job_backlog(app, db):
     assert r.status_code == 200 and r.json["status"] == "degraded" and r.json["jobs_backlog_30m"] == 1
 
 
+def test_files_key_pasted_with_spaces_or_quotes_still_works(app):
+    """A key copied into a hosting dashboard often picks up a line break, spaces or quote marks."""
+    from cryptography.fernet import Fernet
+    from teamos.files import _fernet
+    key = Fernet.generate_key().decode()
+    token = Fernet(key).encrypt(b"hello")
+    with app.test_request_context():
+        for pasted in (f" {key}\n", f'"{key}"', f"'{key}' ", f"FILES_KEY={key}"):
+            app.config["FILES_KEY"] = pasted
+            assert _fernet().decrypt(token) == b"hello"
+
+
 def test_saved_settings_still_load_with_a_wrong_files_key(app, db):
     """Moving servers with a wrong FILES_KEY: non-secret WhatsApp settings still load; the admin is told why
     the secret ones are missing."""

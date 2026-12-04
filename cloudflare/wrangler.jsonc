@@ -18,6 +18,8 @@
       "images": { "base": { "dockerfile": "../Dockerfile", "build_context": ".." } }
     }
   ],
+  // the deployed version's id: a new deploy restarts the app on the new code
+  "version_metadata": { "binding": "CF_VERSION" },
   "durable_objects": { "bindings": [{ "name": "APP", "class_name": "TeamOS" }] },
   "exports": { "TeamOS": { "type": "durable-object", "storage": "sqlite" } },
   "triggers": { "crons": ["*/5 * * * *"] },

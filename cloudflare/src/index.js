@@ -42,8 +42,10 @@ export class TeamOS extends DurableObject {
     for (const k of PASS) {
       if (this.env[k] !== undefined && this.env[k] !== "") env[k] = String(this.env[k]);
     }
-    // a setting changed in the dashboard → restart the app so it is used (the app reads settings at start)
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(env)));
+    // a setting changed in the dashboard, or new code was deployed → restart the app so it is used
+    // (a running container keeps its old image and settings until it is restarted)
+    const version = this.env.CF_VERSION?.id || "";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ env, version })));
     const fp = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
     if (c.running && (await this.ctx.storage.get("env_fp")) !== fp) {
       await c.destroy("settings changed");
