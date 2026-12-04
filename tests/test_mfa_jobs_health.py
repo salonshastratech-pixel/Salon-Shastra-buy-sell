@@ -167,3 +167,20 @@ def test_saved_settings_still_load_with_a_wrong_files_key(app, db):
         assert IG.secrets_unreadable(db)
         app.config["FILES_KEY"] = Fernet.generate_key().decode()           # a valid but different key
         assert IG.secrets_unreadable(db) and IG.overlay(db)["WHATSAPP_PHONE_NUMBER_ID"] == "12345"
+
+
+def test_saving_a_secret_with_a_wrong_files_key_explains_instead_of_crashing(app, db, login):
+    from cryptography.fernet import Fernet
+    db.execute("INSERT INTO integration_settings (key, value, is_secret, updated_at) VALUES "
+               "('WHATSAPP_APP_SECRET', ?, 1, '2026-01-01')", (Fernet(Fernet.generate_key()).encrypt(b"x").decode(),))
+    app.config["FILES_KEY"] = "not-a-valid-key"
+    page = login("admin@t.test").post("/admin/whatsapp", {"action": "settings", "connector": "whatsapp",
+                                                           "WHATSAPP_ACCESS_TOKEN": "new-token"},
+                                      follow_redirects=True)
+    assert page.status_code == 200 and "FILES_KEY is not a valid key" in page.data.decode()
+    app.config["FILES_KEY"] = Fernet.generate_key().decode()                    # valid, but not the saved one
+    page = login("admin@t.test").post("/admin/whatsapp", {"action": "settings", "connector": "whatsapp",
+                                                           "WHATSAPP_ACCESS_TOKEN": "new-token"},
+                                      follow_redirects=True).data.decode()
+    assert "is not the key the saved secrets were made with" in page
+    assert not db.scalar("SELECT COUNT(*) FROM integration_settings WHERE key = 'WHATSAPP_ACCESS_TOKEN'")

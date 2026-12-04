@@ -468,7 +468,9 @@ def send_test(to_phone: str, config=None) -> dict:
     hello_world template."""
     missing = [k for k in ("WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_ACCESS_TOKEN") if not _cfg(k, config)]
     if missing:
-        return MockWhatsAppProvider().send(to_phone, "TeamOS test message", None)
+        r = MockWhatsAppProvider().send(to_phone, "TeamOS test message", None)
+        return {**r, "status": "simulated_only", "detail": "not sent: " + ", ".join(missing) + " can't be read "
+                "on this server — nothing went to WhatsApp"}
     p = MetaCloudProvider(_cfg("WHATSAPP_PHONE_NUMBER_ID", config), _cfg("WHATSAPP_ACCESS_TOKEN", config))
     res = p.send(to_phone, "✅ TeamOS test message — Salon Shastra WhatsApp is connected.", None)
     if res["status"] == "failed" and ("131047" in res.get("detail", "") or "re-engagement" in res.get("detail", "").lower()

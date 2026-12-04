@@ -129,6 +129,18 @@ def save(db, actor, values: dict) -> list[str]:
         raise PermissionDenied("settings.manage")
     changed = []
     now = now_iso()
+    if any(SETTINGS[k][1] and (v or "").strip() not in ("", "-") for k, v in values.items() if k in SETTINGS):
+        bad = None
+        try:
+            _fernet()
+        except Exception:  # noqa: BLE001
+            bad = "is not a valid key"
+        if not bad and secrets_unreadable(db):
+            bad = "is not the key the saved secrets were made with"
+        if bad:
+            raise ValidationError({"FILES_KEY": f"This server's FILES_KEY {bad}, so a new secret can't be saved "
+                                                "safely. Copy FILES_KEY again exactly from the old server (Render → "
+                                                "Environment) into this server's settings, then save here again."})
     with db:
         for key, raw in values.items():
             if key not in SETTINGS:
