@@ -8,6 +8,7 @@ const IDLE_MS = 6 * 60 * 60 * 1000;           // the cron keeps it busy; this is
 // Settings copied to the app. Secrets are added in Cloudflare (Worker → Settings → Variables and Secrets);
 // plain values are in wrangler.jsonc "vars".
 const PASS = ["DATABASE_URL", "SECRET_KEY", "FILES_KEY", "PUBLIC_BASE_URL", "BACKUP_KEY", "WHATSAPP_PHONE_NUMBER_ID",
+  "WHATSAPP_BUSINESS_ACCOUNT_ID", "WHATSAPP_DISPLAY_NUMBER",
   "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "WHATSAPP_LIVE_APPROVED",
   "BOOTSTRAP_ADMIN_EMAIL", "BOOTSTRAP_ADMIN_NAME", "APP_ENV", "COOKIE_SECURE", "TRUST_PROXY", "QUIET_HOURS",
   "MFA_REQUIRED_ROLES", "SESSION_IDLE_MINUTES", "SESSION_ABSOLUTE_HOURS", "LOG_LEVEL", "DB_POOL_MAX",
@@ -37,12 +38,20 @@ export class TeamOS extends DurableObject {
 
   async ready() {
     const c = this.ctx.container;
+    const env = { PORT: String(PORT), CRON_TOKEN: await this.cronToken() };
+    for (const k of PASS) {
+      if (this.env[k] !== undefined && this.env[k] !== "") env[k] = String(this.env[k]);
+    }
+    // a setting changed in the dashboard → restart the app so it is used (the app reads settings at start)
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(env)));
+    const fp = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (c.running && (await this.ctx.storage.get("env_fp")) !== fp) {
+      await c.destroy("settings changed");
+      for (let i = 0; i < 50 && c.running; i++) await sleep(200);
+    }
     if (!c.running) {
-      const env = { PORT: String(PORT), CRON_TOKEN: await this.cronToken() };
-      for (const k of PASS) {
-        if (this.env[k] !== undefined && this.env[k] !== "") env[k] = String(this.env[k]);
-      }
       c.start({ image: c.images.base, instance: "basic", enableInternet: true, env });
+      await this.ctx.storage.put("env_fp", fp);
       await c.setInactivityTimeout(IDLE_MS);
     }
     // wait until the app answers (first start: about 15-40 seconds)
