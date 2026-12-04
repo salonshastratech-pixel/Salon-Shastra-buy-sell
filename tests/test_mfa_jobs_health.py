@@ -149,3 +149,21 @@ def test_healthz_stays_up_with_a_job_backlog(app, db):
                "('sla_sweep', '{}', 'queued', '2020-01-01T00:00:00Z', 0, '2020-01-01T00:00:00Z', '2020-01-01T00:00:00Z')")
     r = app.test_client().get("/healthz")
     assert r.status_code == 200 and r.json["status"] == "degraded" and r.json["jobs_backlog_30m"] == 1
+
+
+def test_saved_settings_still_load_with_a_wrong_files_key(app, db):
+    """Moving servers with a wrong FILES_KEY: non-secret WhatsApp settings still load; the admin is told why
+    the secret ones are missing."""
+    from cryptography.fernet import Fernet
+    from teamos import integrations as IG
+    good = Fernet(Fernet.generate_key())
+    db.execute("INSERT INTO integration_settings (key, value, is_secret, updated_at) VALUES "
+               "('WHATSAPP_PHONE_NUMBER_ID', '12345', 0, '2026-01-01'), "
+               "('WHATSAPP_ACCESS_TOKEN', ?, 1, '2026-01-01')", (good.encrypt(b"t").decode(),))
+    with app.test_request_context():
+        app.config["FILES_KEY"] = "not-a-valid-key"
+        out = IG.overlay(db)
+        assert out["WHATSAPP_PHONE_NUMBER_ID"] == "12345" and "WHATSAPP_ACCESS_TOKEN" not in out
+        assert IG.secrets_unreadable(db)
+        app.config["FILES_KEY"] = Fernet.generate_key().decode()           # a valid but different key
+        assert IG.secrets_unreadable(db) and IG.overlay(db)["WHATSAPP_PHONE_NUMBER_ID"] == "12345"

@@ -84,21 +84,33 @@ def overlay(db) -> dict:
         rows = db.all("SELECT key, value, is_secret FROM integration_settings")
     except Exception:  # table not migrated yet
         return out
-    fer = None
+    fer, bad_key = None, False
     for r in rows:
         if not r["value"]:
             continue
         if r["is_secret"]:
-            fer = fer or _fernet()
+            try:
+                fer = fer or _fernet()
+            except Exception:  # FILES_KEY present but not a valid key: secrets unreadable, the rest still loads
+                fer, bad_key = None, True
             if not fer:
                 continue
             try:
                 out[r["key"]] = fer.decrypt(r["value"].encode()).decode()
-            except Exception:  # key rotated / corrupted: treat as not set
+            except Exception:  # saved with a different FILES_KEY (or corrupted): treat as not set
+                bad_key = True
                 continue
         else:
             out[r["key"]] = r["value"]
+    if bad_key:
+        out["_SECRETS_UNREADABLE"] = "1"
     return out
+
+
+def secrets_unreadable(db) -> bool:
+    """True when saved secrets exist but this server's FILES_KEY cannot open them (e.g. copied wrongly when the
+    app moved to another host)."""
+    return bool(overlay(db).get("_SECRETS_UNREADABLE"))
 
 
 def describe(db) -> dict:
