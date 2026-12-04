@@ -8,6 +8,9 @@
   "compatibility_date": "2026-11-20",
   "observability": { "enabled": true },
   "workers_dev": true,
+  "preview_urls": false,
+  // settings added in the dashboard are kept on every deploy (never wiped by a push)
+  "keep_vars": true,
   "containers": [
     {
       "class_name": "TeamOS",
@@ -18,11 +21,5 @@
   "durable_objects": { "bindings": [{ "name": "APP", "class_name": "TeamOS" }] },
   "exports": { "TeamOS": { "type": "durable-object", "storage": "sqlite" } },
   "triggers": { "crons": ["*/5 * * * *"] },
-  "vars": {
-    "APP_ENV": "production",
-    "COOKIE_SECURE": "1",
-    "TRUST_PROXY": "1",
-    "QUIET_HOURS": "21-8",
-    "BOOTSTRAP_ADMIN_NAME": "Founder"
-  }
+  "vars": {}
 }
