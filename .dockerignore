@@ -1,0 +1,13 @@
+.git
+**/__pycache__
+*.pyc
+instance
+tests
+scripts
+docs
+cloudflare/node_modules
+.venv
+*.db
+*.sqlite
+.env
+.env.*

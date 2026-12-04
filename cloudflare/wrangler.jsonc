@@ -1,0 +1,28 @@
+// TeamOS on Cloudflare Containers. Built and deployed by Workers Builds on every push to main
+// (Cloudflare dashboard → Workers & Pages → teamos → Settings → Build: root directory "cloudflare",
+// deploy command "npx wrangler deploy"). Secrets (DATABASE_URL, SECRET_KEY, FILES_KEY …) are added in the dashboard.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "teamos",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-20",
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "containers": [
+    {
+      "class_name": "TeamOS",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "../Dockerfile", "build_context": ".." } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "APP", "class_name": "TeamOS" }] },
+  "exports": { "TeamOS": { "type": "durable-object", "storage": "sqlite" } },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "APP_ENV": "production",
+    "COOKIE_SECURE": "1",
+    "TRUST_PROXY": "1",
+    "QUIET_HOURS": "21-8",
+    "BOOTSTRAP_ADMIN_NAME": "Founder"
+  }
+}

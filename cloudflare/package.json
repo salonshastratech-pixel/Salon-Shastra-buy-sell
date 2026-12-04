@@ -1,0 +1,11 @@
+{
+  "name": "teamos-cloudflare",
+  "private": true,
+  "description": "Runs the TeamOS Python app in a Cloudflare Container",
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
+}

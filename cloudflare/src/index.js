@@ -1,0 +1,94 @@
+// TeamOS on Cloudflare: this Worker runs the Python app (../Dockerfile) in one Cloudflare Container and sends every
+// request to it. Every 5 minutes it calls the app's /internal/tick so reminders, automatic WhatsApp and other
+// background jobs run — and the app stays awake. The database stays on Supabase (DATABASE_URL secret).
+import { DurableObject } from "cloudflare:workers";
+
+const PORT = 8080;
+const IDLE_MS = 6 * 60 * 60 * 1000;           // the cron keeps it busy; this is only the upper bound Cloudflare allows
+// Settings copied to the app. Secrets are added in Cloudflare (Worker → Settings → Variables and Secrets);
+// plain values are in wrangler.jsonc "vars".
+const PASS = ["DATABASE_URL", "SECRET_KEY", "FILES_KEY", "PUBLIC_BASE_URL", "BACKUP_KEY", "WHATSAPP_PHONE_NUMBER_ID",
+  "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "WHATSAPP_LIVE_APPROVED",
+  "BOOTSTRAP_ADMIN_EMAIL", "BOOTSTRAP_ADMIN_NAME", "APP_ENV", "COOKIE_SECURE", "TRUST_PROXY", "QUIET_HOURS",
+  "MFA_REQUIRED_ROLES", "SESSION_IDLE_MINUTES", "SESSION_ABSOLUTE_HOURS", "LOG_LEVEL", "DB_POOL_MAX",
+  "BRAND_LOGO_URL", "DATA_NOTICE"];
+const NEEDED = ["DATABASE_URL", "SECRET_KEY", "FILES_KEY"];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class TeamOS extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.starting = null;
+    if (ctx.container?.running) {
+      ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(IDLE_MS));
+    }
+  }
+
+  // a fresh random password between this Worker and the app for /internal/tick, kept in the Durable Object
+  async cronToken() {
+    let t = await this.ctx.storage.get("cron_token");
+    if (!t) {
+      t = crypto.randomUUID() + crypto.randomUUID();
+      await this.ctx.storage.put("cron_token", t);
+    }
+    return t;
+  }
+
+  async ready() {
+    const c = this.ctx.container;
+    if (!c.running) {
+      const env = { PORT: String(PORT), CRON_TOKEN: await this.cronToken() };
+      for (const k of PASS) {
+        if (this.env[k] !== undefined && this.env[k] !== "") env[k] = String(this.env[k]);
+      }
+      c.start({ image: c.images.base, instance: "basic", enableInternet: true, env });
+      await c.setInactivityTimeout(IDLE_MS);
+    }
+    // wait until the app answers (first start: about 15-40 seconds)
+    for (let i = 0; i < 150; i++) {
+      try {
+        const r = await c.getTcpPort(PORT).fetch("http://container/healthz", { signal: AbortSignal.timeout(2000) });
+        if (r.status) return;
+      } catch (e) { /* not listening yet */ }
+      await sleep(400);
+    }
+    throw new Error("The app did not start in time");
+  }
+
+  async fetch(request) {
+    const missing = NEEDED.filter((k) => !this.env[k]);
+    if (missing.length) {
+      return new Response(`TeamOS on Cloudflare is waiting for its settings: ${missing.join(", ")}. Add them under ` +
+        "Workers & Pages → teamos → Settings → Variables and Secrets.", { status: 503 });
+    }
+    this.starting ??= this.ready().finally(() => { this.starting = null; });
+    await this.starting;
+    const url = new URL(request.url);
+    const fwd = new Request("http://container" + url.pathname + url.search, request);
+    fwd.headers.set("X-Forwarded-Proto", "https");
+    fwd.headers.set("X-Forwarded-Host", url.host);
+    fwd.headers.set("X-Forwarded-For", request.headers.get("CF-Connecting-IP") || "");
+    return this.ctx.container.getTcpPort(PORT).fetch(fwd);
+  }
+
+  async tick() {
+    const missing = NEEDED.filter((k) => !this.env[k]);
+    if (missing.length) return "waiting for settings";
+    this.starting ??= this.ready().finally(() => { this.starting = null; });
+    await this.starting;
+    const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/internal/tick", {
+      method: "POST", headers: { "X-Cron-Token": await this.cronToken(), "User-Agent": "teamos-cloudflare-cron" },
+    });
+    return `${r.status} ${(await r.text()).slice(0, 200)}`;
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    return env.APP.getByName("main").fetch(request);   // one app instance, like Render
+  },
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(env.APP.getByName("main").tick().then((r) => console.log("tick", r)));
+  },
+};
