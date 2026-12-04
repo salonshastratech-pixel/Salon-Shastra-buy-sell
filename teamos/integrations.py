@@ -134,7 +134,8 @@ def save(db, actor, values: dict) -> list[str]:
         try:
             _fernet()
         except Exception:  # noqa: BLE001
-            bad = "is not a valid key"
+            from .files import key_problem
+            bad = f"is not a valid key ({key_problem()})"
         if not bad and secrets_unreadable(db):
             bad = "is not the key the saved secrets were made with"
         if bad:

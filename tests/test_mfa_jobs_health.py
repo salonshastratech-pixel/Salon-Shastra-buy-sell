@@ -163,6 +163,24 @@ def test_files_key_pasted_with_spaces_or_quotes_still_works(app):
             assert _fernet().decrypt(token) == b"hello"
 
 
+def test_wrong_files_key_is_explained_without_revealing_it(app, db, login):
+    from cryptography.fernet import Fernet
+    from teamos.files import key_problem
+    good = Fernet.generate_key().decode()
+    with app.test_request_context():
+        app.config["FILES_KEY"] = good
+        assert key_problem() is None
+        app.config["FILES_KEY"] = good[:30]
+        assert "30 characters" in key_problem()
+        app.config["FILES_KEY"] = "••••••••••••••••••••••••••••••••••••••••••••"
+        assert "masked value" in key_problem()
+        app.config["FILES_KEY"] = good[:20] + " " + good[21:]
+        assert "space or line break" in key_problem()
+    app.config["FILES_KEY"] = good[:30]
+    page = login("admin@t.test").get("/admin/whatsapp").data.decode()
+    assert "30 characters long" in page and good[:30] not in page
+
+
 def test_saved_settings_still_load_with_a_wrong_files_key(app, db):
     """Moving servers with a wrong FILES_KEY: non-secret WhatsApp settings still load; the admin is told why
     the secret ones are missing."""

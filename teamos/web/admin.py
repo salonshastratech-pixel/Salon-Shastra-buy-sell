@@ -400,6 +400,7 @@ def _integrations_page(template: str):
                            failed=sum(1 for e in events if e["status"] == "failed"), WA_SETTINGS=messaging.WA_SETTINGS,
                            st=messaging.standing(db), can_set_limit=True, LIMITS=messaging.LIMIT_CHOICES,
                            TIER_LABEL=messaging.TIER_LABEL, secrets_unreadable=IG.secrets_unreadable(db),
+                           key_problem=__import__("teamos.files", fromlist=["key_problem"]).key_problem(),
                            team=db.all("SELECT id, full_name, role, wa_number, wa_phone_number_id FROM users WHERE "
                                        "is_active = 1 AND role <> 'finance' ORDER BY full_name"))
 

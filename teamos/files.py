@@ -29,7 +29,7 @@ class UploadRejected(Exception):
     pass
 
 
-def _fernet():
+def _clean_key() -> str:
     key = current_app.config.get("FILES_KEY") or os.environ.get("FILES_KEY")
     if isinstance(key, bytes):
         key = key.decode()
@@ -37,10 +37,39 @@ def _fernet():
     key = (key or "").strip().strip("\"'").strip()
     if key.upper().startswith("FILES_KEY="):
         key = key.split("=", 1)[1].strip().strip("\"'").strip()
+    return key
+
+
+def _fernet():
+    key = _clean_key()
     if not key:
         return None
     from cryptography.fernet import Fernet
     return Fernet(key.encode())
+
+
+def key_problem() -> str | None:
+    """What is wrong with this server's FILES_KEY, in plain words, without ever revealing the key itself.
+    None when it is fine (or not set)."""
+    key = _clean_key()
+    if not key:
+        return None
+    try:
+        _fernet()
+        return None
+    except Exception:  # noqa: BLE001
+        pass
+    import re
+    bits = [f"it is {len(key)} characters long but must be exactly 44 (letters, digits, - and _, "
+            "usually ending with =)"] if len(key) != 44 else []
+    if re.search(r"\s", key):
+        bits.append("it has a space or line break in the middle")
+    if "•" in key or "*" in key:
+        bits.append("it contains hidden-value dots or stars — the masked value was copied instead of the real one "
+                    "(click the eye icon in Render first)")
+    elif re.search(r"[^A-Za-z0-9_\-=\s]", key):
+        bits.append("it contains characters a key never has")
+    return "; ".join(bits) or "it is not a valid key"
 
 
 def uploads_enabled() -> bool:
