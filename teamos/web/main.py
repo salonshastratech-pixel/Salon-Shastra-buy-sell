@@ -270,9 +270,11 @@ def healthz():
                           (to_iso(now_utc() - timedelta(minutes=30)),))
     except Exception:  # noqa: BLE001
         return jsonify({"status": "error", "db": "unreachable"}), 503
-    ok = stale == 0
-    return jsonify({"status": "ok" if ok else "degraded", "db": "ok", "schema": version,
-                    "jobs_dead": dead, "jobs_backlog_30m": stale}), (200 if ok else 503)
+    # 200 whenever the app and its database answer: a job backlog (e.g. the outside scheduler stopped calling
+    # /internal/tick) shows as "degraded" in the body, but must never fail Render's health check — that would stop
+    # every deploy, including the one that fixes it.
+    return jsonify({"status": "ok" if stale == 0 else "degraded", "db": "ok", "schema": version,
+                    "jobs_dead": dead, "jobs_backlog_30m": stale}), 200
 
 
 @bp.route("/me/digest", methods=["POST"])

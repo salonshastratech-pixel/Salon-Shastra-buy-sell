@@ -141,3 +141,11 @@ def test_uat26_sqlite_backup_restores_and_detects_tampering(app, tmp_path, monke
     f.write_bytes(f.read_bytes() + b"x")
     ok, report = verify_sqlite_backup(str(f))
     assert not ok and "Checksum mismatch" in report[0]
+
+
+def test_healthz_stays_up_with_a_job_backlog(app, db):
+    """A stale queue (the outside scheduler stopped) is reported, but never fails the platform's health check."""
+    db.execute("INSERT INTO jobs (kind, payload, status, run_after, attempts, created_at, updated_at) VALUES "
+               "('sla_sweep', '{}', 'queued', '2020-01-01T00:00:00Z', 0, '2020-01-01T00:00:00Z', '2020-01-01T00:00:00Z')")
+    r = app.test_client().get("/healthz")
+    assert r.status_code == 200 and r.json["status"] == "degraded" and r.json["jobs_backlog_30m"] == 1
