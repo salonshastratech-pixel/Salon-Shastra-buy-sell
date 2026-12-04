@@ -872,7 +872,7 @@ document.addEventListener("click", function (e) {
   if (!form || !form.querySelector('[data-stage-select]')) return;
   var stage = form.querySelector('[data-stage-select]');
   var lost = form.querySelector('[data-lost-only]');
-  function syncLost() { if (lost) lost.hidden = stage.value !== 'lost'; }
+  function syncLost() { if (lost) lost.hidden = stage.value !== (lost.getAttribute('data-lost-only') || 'lost'); }
   form.querySelectorAll('input[name="outcome"]').forEach(function (r) {
     r.addEventListener('change', function () {
       var s = r.getAttribute('data-suggest-stage');

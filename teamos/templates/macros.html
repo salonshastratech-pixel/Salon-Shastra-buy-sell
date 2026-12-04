@@ -37,7 +37,7 @@
     </div>
   </div>
   <div class="inline">
-    {% if t.opp_id %}<a class="btn sm" href="{{ opp_url(t.opp_kind, t.opp_id) }}">Open</a>{% elif t.entity_type == 'match' %}<a class="btn sm" href="{{ url_for('matches.detail', cid=t.entity_id) }}">Open match</a>{% elif t.entity_type == 'deal' %}<a class="btn sm" href="{{ url_for('deals.detail', deal_id=t.entity_id) }}">Open deal</a>{% elif t.entity_type == 'academy_lead' %}<a class="btn sm" href="{{ url_for('academy.lead', lead_id=t.entity_id) }}">Open learner</a>{% elif t.entity_type == 'inquiry' %}<a class="btn sm" href="{{ url_for('others.detail', iid=t.entity_id) }}">Open inquiry</a>{% endif %}
+    {% if t.opp_id %}<a class="btn sm" href="{{ opp_url(t.opp_kind, t.opp_id) }}">Open</a>{% elif t.entity_type == 'match' %}<a class="btn sm" href="{{ url_for('matches.detail', cid=t.entity_id) }}">Open match</a>{% elif t.entity_type == 'deal' %}<a class="btn sm" href="{{ url_for('deals.detail', deal_id=t.entity_id) }}">Open deal</a>{% elif t.entity_type == 'academy_lead' %}<a class="btn sm" href="{{ url_for('academy.lead', lead_id=t.entity_id) }}">Open learner</a>{% elif t.entity_type == 'staff_candidate' %}<a class="btn sm" href="{{ url_for('staff.candidate', cid=t.entity_id) }}">Open candidate</a>{% elif t.entity_type == 'inquiry' %}<a class="btn sm" href="{{ url_for('others.detail', iid=t.entity_id) }}">Open inquiry</a>{% endif %}
     {{ cal_btn(t) }}<a class="btn sm" href="{{ url_for('tasks.detail', task_id=t.id) }}">Complete</a>
     {% if pass_to and t.opp_id and t.opp_kind in ('seller', 'buyer') and t.opp_status != 'closed' %}{{ pass_control(t.opp_id, t.opp_kind, pass_to, return_to or '/') }}{% endif %}
   </div>

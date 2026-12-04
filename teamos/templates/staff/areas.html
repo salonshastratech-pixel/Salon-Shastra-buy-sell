@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Area board · Staff{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Area board</h1><div class="sub">Where the candidates are and where salons need people. Areas with open jobs come first; “ready within 10 km” counts suitable people near each job.</div></div>
+  <div class="actions"><a class="btn" href="{{ url_for('staff.openings') }}#new">+ Salon opening</a></div></div>
+<div class="card flush"><div class="table-wrap"><table class="small">
+  <tr><th>Area</th><th>Jobs open</th><th>Suitable within 10 km</th><th>Candidates here</th><th>Approved</th><th>By role</th></tr>
+  {% for b in rows %}<tr>
+    <td><a href="{{ url_for('staff.candidates', near=b.place, km=10) }}"><strong>{{ b.place }}</strong></a></td>
+    <td>{% if b.jobs %}<a href="{{ url_for('staff.openings') }}"><b>{{ b.jobs }}</b></a><div class="muted">{{ b.job_roles.items()|map('join', ' × ')|join(', ') if false else '' }}{% for r, n in b.job_roles.items() %}{{ n }} {{ r }}{{ ', ' if not loop.last }}{% endfor %}</div>{% else %}—{% endif %}</td>
+    <td class="{{ 'unknown' if b.jobs and not b.near_ready }}">{{ b.near_ready if b.jobs else '—' }}</td>
+    <td>{{ '{:,}'.format(b.people) }}</td><td>{{ b.ready }}</td>
+    <td class="muted">{% for r, n in b.roles.items()|sort(attribute='1', reverse=True) %}{{ r }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No candidates or openings with a known area yet.</td></tr>{% endfor %}
+</table></div></div>
+{% endblock %}

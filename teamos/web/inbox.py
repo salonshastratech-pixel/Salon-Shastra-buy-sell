@@ -303,13 +303,14 @@ def batches():
                                 + [(k, "Buyer · " + v) for k, v in B.STAGE_LABELS.items()]))
     from ..domain import academy as AC
     from ..domain import inquiries as IQ
+    from ..domain import staff as ST
     inq_statuses = list(dict.fromkeys([(k, ("Academy · " if kind == "academy" else "Job · ") + v)
                                        for kind, sts in IQ.STATUSES.items() for k, v in sts]))
     pick_groups = [("seller", "Salon owner stages", [("seller:" + k, v) for k, v in S.STAGES + S.HOLDING], "f_stages"),
                    ("buyer", "Investor / buyer stages", [("buyer:" + k, v) for k, v in B.STAGES + B.HOLDING],
                     "f_stages"),
                    ("academy", "Academy stages", [("academy:" + k, v) for k, v in AC.STAGES], "f_inq_statuses"),
-                   ("job", "Job seeker statuses", [("job:" + k, v) for k, v in IQ.STATUSES["job"]], "f_inq_statuses")]
+                   ("job", "Staff candidate stages", [("job:" + k, v) for k, v in ST.STAGES], "f_inq_statuses")]
     return render_template("inbox/batches.html", rows=rows, templates=templates, AUDIENCES=I.AUDIENCES,
                            TYPES=BC.TYPES, OPP_STATUSES=BC.OPP_STATUSES, inq_statuses=inq_statuses,
                            pick_groups=pick_groups,

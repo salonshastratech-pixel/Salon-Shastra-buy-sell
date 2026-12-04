@@ -1,0 +1,7 @@
+{# Salon owner / investor page: the staff this salon needs, from the Staff module #}
+{% set needs = staff_needs(opp.id) %}
+<div class="card" id="staff-needs"><div class="card-h"><h2>👥 Staff needed</h2><a class="btn sm" href="{{ url_for('staff.openings', opportunity_id=opp.id) }}#new">+ Add a need</a></div>
+  {% if needs %}<ul class="tasks">{% for o in needs %}<li class="task"><div><div class="t small"><a href="{{ url_for('staff.opening', oid=o.id) }}">{{ o.headcount }} × {{ o.role_label }}</a> <span class="badge {{ 'info' if o.status == 'open' else 'ok' if o.status == 'filled' else 'grey' }}">{{ o.status|replace('_', ' ') }}</span></div>
+    <div class="meta">{{ o.area or o.city or '—' }}{% if o.salary_max %} · up to {{ o.salary_max|inr }}{% endif %} · {{ o.filled }} joined · {{ o.in_progress }} in progress</div></div></li>{% endfor %}</ul>
+  {% else %}<p class="small muted">Does this {{ 'salon' if opp.kind == 'seller' else 'investor’s salon' }} need stylists, beauticians or a manager? Add the need — the recruitment team sees the nearest suitable candidates at once.</p>{% endif %}
+</div>

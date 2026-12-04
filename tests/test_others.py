@@ -85,5 +85,5 @@ def test_calls_status_and_follow_ups(db, login):
 
 def test_others_is_in_the_menu_and_finance_cannot_open_it(db, login):
     page = login("seller@t.test").get("/others/?kind=academy").data.decode()
-    assert "Others" in page and "Academy inquiries" in page and "Job inquiries" in page
+    assert "Others" in page and "Staff" in page and "Academy" in page
     assert login("fin@t.test").get("/others/").status_code == 403

@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}{% from "staff/_opening_form.html" import opening_form with context %}
+{% block title %}Openings · Staff{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Salon openings</h1><div class="sub">What salons need — from salon owners we work with, investors opening salons and partner salons. Each opening lists the nearest suitable candidates.</div></div></div>
+
+<div class="seg-tabs">{% for k, l in [('open', 'Open'), ('on_hold', 'On hold'), ('filled', 'Filled'), ('all', 'All')] %}<a href="{{ url_for('staff.openings', status=k) }}" class="{{ 'on' if status == k }}">{{ l }}</a>{% endfor %}</div>
+<div class="card flush"><div class="table-wrap"><table class="small">
+  <tr><th>Need</th><th>Salon</th><th>Where</th><th>Salary</th><th>Progress</th><th>Status</th></tr>
+  {% for o in rows %}<tr><td><a href="{{ url_for('staff.opening', oid=o.id) }}">{{ o.headcount }} × {{ o.role_label }}</a><div class="muted">{{ o.ref_code }}</div></td>
+    <td>{{ o.salon_name }}<div class="muted">{{ {'seller': 'Salon owner', 'buyer': 'Investor', 'partner': 'Partner salon'}.get(o.client_kind, '') }}</div></td>
+    <td>{{ o.area or '—' }}<div class="muted">{{ o.city or '' }}</div></td>
+    <td>{% if o.salary_max %}{{ o.salary_min|inr if o.salary_min else '' }}–{{ o.salary_max|inr }}{% else %}—{% endif %}<div class="muted">{% if o.food_provided %}food {% endif %}{% if o.stay_provided %}stay{% endif %}</div></td>
+    <td>{{ o.filled }} joined · {{ o.in_progress }} in progress</td>
+    <td><span class="badge {{ 'info' if o.status == 'open' else 'ok' if o.status == 'filled' else 'grey' }}">{{ dict(OPENING_STATUSES)[o.status] }}</span></td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No openings here.</td></tr>{% endfor %}
+</table></div></div>
+
+<form method="post" class="card" id="new">{{ csrf() }}<h2>New opening{% if opp %} for {{ opp.salon or opp.full_name }} ({{ opp.ref_code }}){% endif %}</h2>
+  {{ opening_form(None, opp) }}
+  <button class="btn primary">Save & find candidates</button></form>
+{% endblock %}

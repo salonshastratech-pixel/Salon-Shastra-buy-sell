@@ -1,0 +1,120 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}{{ c.full_name }} · Staff{% endblock %}
+{% block content %}
+<div class="ph"><div>
+  <h1>{{ c.full_name }}</h1>
+  <div class="sub inline"><span class="badge {{ 'ok' if c.stage in ('approved', 'placed') else 'bad' if c.stage == 'not_fit' else 'info' }}">{{ c.stage_label }}</span>
+    {% if c.approved %}<span class="badge ok">Approved{% if c.level %} · {{ c.level }}{% endif %}</span>{% endif %}
+    <span class="badge {{ 'bad' if c.temperature == 'hot' else 'grey' }}">{{ c.temperature or 'warm' }}</span>
+    {{ c.ref_code }} · {{ c.role_label }}{% if c.area or c.current_location %} · {{ c.area or c.current_location }}{% endif %} · recruiter {{ c.recruiter_name or '—' }}</div></div>
+  <div class="actions"><a class="btn primary" href="{{ c.phone_normalized|tel }}">📞 {{ c.phone_normalized }}</a>
+    <a class="btn" href="https://wa.me/{{ (c.phone_normalized or '')|replace('+', '') }}" target="_blank" rel="noopener">WhatsApp</a></div></div>
+
+{% if c.next_follow_up_at %}<div class="flash {{ 'error' if c.next_follow_up_at < now_iso() else 'ok' }} small">Next follow-up: <strong>{{ c.next_follow_up_at|ist('%a %d %b, %I:%M %p') }}</strong>{% if c.interview_at %} · trainer interview {{ c.interview_at|ist('%a %d %b, %I:%M %p') }}{% endif %}</div>{% endif %}
+
+<div class="split">
+<div>
+  {% if c.stage not in ('placed', 'not_fit') %}
+  <div class="card script-card" id="script"><div class="card-h"><h2>🗣️ What to say</h2></div>
+    <p class="script-goal"><strong>Goal of this call:</strong> {{ sc.goal }}</p>
+    <p class="script-open">“{{ sc.opener }}”</p>
+    {% if sc.ask %}<h3>Ask (still unknown)</h3><ul class="script-list">{% for q in sc.ask %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+    {% if sc.tips %}<h3>Offer / next</h3><ul class="script-list">{% for x in sc.tips %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if sc.last %}<p class="small muted">Last time ({{ sc.last.at|rel }}): {{ sc.last.body }}</p>{% endif %}
+  </div>
+  {% endif %}
+
+  <form method="post" class="card" id="call">{{ csrf() }}<input type="hidden" name="action" value="call">
+    <h2>Log the call</h2>
+    <div class="field"><label>How did it go?</label>
+      <div class="chips outcome-chips">{% for k, l in OUTCOMES %}<label class="chip"><input type="radio" name="outcome" value="{{ k }}" required data-suggest-stage="{{ suggested[k] }}"> {{ l }}</label>{% endfor %}</div></div>
+    <div class="form-grid">
+      <div class="field"><label>Stage now</label><select name="stage" data-stage-select>{% for k, l in STAGES %}<option value="{{ k }}" {{ 'selected' if k == c.stage }}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Next follow-up</label><input type="datetime-local" name="next_follow_up_at"><span class="help">Required while open. Not answering? Leave it empty — TeamOS plans the retry.</span></div>
+      <div class="field"><label>Trainer interview (when booked)</label><input type="datetime-local" name="interview_at"></div>
+      <div class="field"><label>Hot / warm / cold</label><select name="temperature">{% for k, l in TEMPS %}<option value="{{ k }}" {{ 'selected' if k == (c.temperature or 'warm') }}>{{ l }}</option>{% endfor %}</select></div>
+    </div>
+    <details class="disclose" {{ 'open' if c.stage in ('new', 'attempting', 'screening') }}><summary>Details learned on the call</summary><div class="form-grid">
+      <div class="field"><label>Role</label><select name="role"><option value="">—</option>{% for k, l in ROLES %}<option value="{{ k }}" {{ 'selected' if k == c.role }}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Experience (years)</label><input name="experience_years" value="{{ c.experience_years if c.experience_years is not none else '' }}"></div>
+      <div class="field"><label>Current salary</label><input name="current_salary" value="{{ c.current_salary or '' }}" placeholder="e.g. 22000"></div>
+      <div class="field"><label>Expected salary</label><input name="expected_salary" value="{{ c.expected_salary or '' }}"></div>
+      <div class="field"><label>Stays now (area)</label><input name="current_location" list="areas" value="{{ c.current_location or '' }}"></div>
+      <div class="field"><label>Wants to work in</label><input name="preferred_city" value="{{ c.preferred_city or '' }}" placeholder="HYD / ANY / Chennai"></div>
+      <div class="field"><label>Can relocate</label><select name="relocate"><option value="">—</option><option value="yes" {{ 'selected' if c.relocate == 1 }}>Yes</option><option value="no" {{ 'selected' if c.relocate == 0 }}>No</option></select></div>
+      <div class="field"><label>Notice / can join</label><input name="notice" value="{{ c.notice or '' }}" placeholder="Immediately / 15 days"></div>
+      <div class="field"><label>Gender</label><select name="gender"><option value="">—</option><option value="male" {{ 'selected' if c.gender == 'male' }}>Male</option><option value="female" {{ 'selected' if c.gender == 'female' }}>Female</option></select></div>
+      <div class="field"><label>Age</label><input name="age" value="{{ c.age or '' }}"></div>
+      <div class="field"><label>Needs food / stay</label><span class="inline"><select name="food_needed" aria-label="Food"><option value="">Food —</option><option value="yes" {{ 'selected' if c.food_needed == 1 }}>Food: yes</option><option value="no" {{ 'selected' if c.food_needed == 0 }}>Food: no</option></select><select name="stay_needed" aria-label="Stay"><option value="">Stay —</option><option value="yes" {{ 'selected' if c.stay_needed == 1 }}>Stay: yes</option><option value="no" {{ 'selected' if c.stay_needed == 0 }}>Stay: no</option></select></span></div>
+      <div class="field"><label>Salons worked in</label><input name="salon_history" value="{{ c.salon_history or '' }}"></div>
+    </div></details>
+    <div class="field" data-lost-only="not_fit"><label>If not suitable — why</label><select name="lost_reason"><option value="">—</option>{% for r in NOT_FIT %}<option>{{ r }}</option>{% endfor %}</select></div>
+    <div class="field"><label>What happened</label><textarea name="note" rows="3" data-voice placeholder="What they said, what you promised"></textarea></div>
+    <div class="inline"><button class="btn primary">Save call</button>
+      <button class="btn" name="go_next" value="1">Save & next candidate →</button></div>
+    <p class="small muted">After saving, the right WhatsApp goes automatically from the company number, signed by the recruiter with their number (not answering → “please call me back”; trainer interview booked → confirmation; first real talk → job openings).</p>
+  </form>
+
+  <div class="card" id="propose"><div class="card-h"><h2>🏪 Best-matching openings</h2><a class="small" href="{{ url_for('staff.openings') }}">All openings</a></div>
+    {% if matches %}<ul class="tasks">{% for o in matches %}<li class="task"><div>
+      <div class="t small"><a href="{{ url_for('staff.opening', oid=o.id) }}">{{ o.salon_name }}</a> — {{ o.headcount }} × {{ o.role_label }} <span class="badge {{ 'ok' if o.score >= 70 else 'info' }}">{{ o.score }}% fit</span></div>
+      <div class="meta">{{ o.why|join(' · ') }}{% if o.salary_max %} · pays {{ o.salary_min|inr if o.salary_min else '' }}–{{ o.salary_max|inr }}{% endif %}</div></div>
+      <form method="post">{{ csrf() }}<input type="hidden" name="action" value="propose"><input type="hidden" name="opening_id" value="{{ o.id }}"><button class="btn sm primary">Send profile</button></form></li>{% endfor %}</ul>
+    {% else %}<p class="small muted">No open job fits yet (role, area, salary). Add the salon's need under Openings — or send the profile to a salon by name:</p>{% endif %}
+    <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="propose"><input name="salon_name" placeholder="Salon name" aria-label="Salon name"><button class="btn sm">Send to this salon</button></form>
+  </div>
+
+  {% if places %}<div class="card" id="placement"><h2>Placements</h2>
+    {% for p in places %}<form method="post" class="placement-row">{{ csrf() }}<input type="hidden" name="action" value="placement"><input type="hidden" name="placement_id" value="{{ p.id }}">
+      <div class="small"><strong>{{ p.salon_name }}</strong> · <span class="badge {{ 'ok' if p.status == 'joined' else 'bad' if p.status in ('rejected', 'left') else 'info' }}">{{ p.status_label }}</span>{% if p.joined_on %} · joined {{ p.joined_on }}{% endif %}{% if p.salary %} · salary {{ p.salary|inr }}{% endif %}{% if p.success_fee %} · fee {{ p.success_fee|inr }} ({{ p.fee_received|inr }} received){% endif %}</div>
+      <div class="inline"><select name="status" aria-label="Status">{% for k, l in PLACEMENT_STATUSES %}<option value="{{ k }}" {{ 'selected' if k == p.status }}>{{ l }}</option>{% endfor %}</select>
+        <input name="salary" placeholder="Salary" value="{{ p.salary or '' }}" aria-label="Salary" size="7">
+        <input name="success_fee" placeholder="Success fee" value="{{ p.success_fee or '' }}" aria-label="Success fee" size="7">
+        <input name="fee_received" placeholder="Received" value="{{ p.fee_received or '' }}" aria-label="Fee received" size="7">
+        <input type="date" name="date" aria-label="Date"><button class="btn sm">Save</button></div></form>{% endfor %}</div>{% endif %}
+
+  <div class="card" id="timeline"><h2>Timeline</h2>
+    <form method="post" class="inline note-form">{{ csrf() }}<input type="hidden" name="action" value="note"><input name="body" placeholder="Add a note…" data-voice aria-label="Note"><button class="btn sm">Add</button></form>
+    <ul class="timeline">{% for a in tl %}<li><span class="small muted">{{ a.at|ist('%d %b, %I:%M %p') }}{% if a.actor_name %} · {{ a.actor_name }}{% endif %}</span>
+      <div>{% if a.kind == 'call' %}📞 {% elif a.kind == 'stage_change' %}➡️ {% elif a.kind == 'system' %}⚙️ {% endif %}{{ a.body or '' }}</div></li>
+    {% else %}<li class="empty">Nothing yet.</li>{% endfor %}</ul></div>
+</div>
+<div>
+  <div class="card"><h2>Profile</h2><table class="small kv">
+    <tr><td>Mobile</td><td>{{ c.phone_normalized }}</td></tr>
+    <tr><td>Role</td><td>{{ c.role_label }}{% if c.role_text and c.role_text != c.role_label %} <span class="muted">({{ c.role_text }})</span>{% endif %}</td></tr>
+    <tr><td>Experience</td><td>{{ (c.experience_years|string ~ ' years') if c.experience_years is not none else '—' }}{% if c.salon_type %} · {{ c.salon_type }}{% endif %}</td></tr>
+    <tr><td>Salary</td><td>{% if c.current_salary %}gets {{ c.current_salary|inr }}{% endif %}{% if c.expected_salary %} · wants {{ c.expected_salary|inr }}{% endif %}{% if not c.current_salary and not c.expected_salary %}—{% endif %}</td></tr>
+    <tr><td>Stays</td><td>{{ c.current_location or '—' }}{% if c.city %} · {{ c.city }}{% endif %}{% if c.home_city %} <span class="muted">(from {{ c.home_city }})</span>{% endif %}</td></tr>
+    <tr><td>Wants to work</td><td>{{ c.preferred_city or '—' }}{% if c.work_radius %} · {{ c.work_radius }}{% endif %}{% if c.relocate == 1 %} · will relocate{% elif c.relocate == 0 %} · won't relocate{% endif %}</td></tr>
+    <tr><td>Person</td><td>{{ c.gender or '—' }}{% if c.age %}, {{ c.age }}{% endif %}{% if c.marital %} · {{ c.marital }}{% endif %}{% if c.languages %} · {{ c.languages }}{% endif %}</td></tr>
+    <tr><td>Can join</td><td>{{ c.notice or '—' }}{% if c.food_needed == 1 %} · needs food{% endif %}{% if c.stay_needed == 1 %} · needs stay{% endif %}</td></tr>
+    {% if c.salon_history %}<tr><td>Worked at</td><td>{{ c.salon_history }}</td></tr>{% endif %}
+    {% if c.skills_hair or c.skills_skin or c.skills_soft %}<tr><td>Skills</td><td>{{ [c.skills_hair, c.skills_skin, c.skills_soft]|select|join(' · ') }}</td></tr>{% endif %}
+    {% if c.knowledge or c.skills or c.attitude %}<tr><td>Trainer ratings</td><td>knowledge {{ c.knowledge or '—' }}/5 · skills {{ c.skills or '—' }}/5 · attitude {{ c.attitude or '—' }}/5{% if c.trainer %} · by {{ c.trainer }}{% endif %}</td></tr>{% endif %}
+    {% if c.drive_link or c.instagram %}<tr><td>Work samples</td><td>{% if c.drive_link %}<a href="{{ c.drive_link }}" target="_blank" rel="noopener">Drive</a>{% endif %}{% if c.instagram %} <a href="{{ c.instagram }}" target="_blank" rel="noopener">Instagram</a>{% endif %}</td></tr>{% endif %}
+    <tr><td>Source</td><td>{{ c.source or '—' }}</td></tr>
+    <tr><td>Calls</td><td>{{ c.attempts }} ({{ c.connected_calls }} connected){% if c.last_contact_at %} · last {{ c.last_contact_at|rel }}{% endif %}</td></tr>
+    {% if c.lost_reason %}<tr><td>Not suitable</td><td>{{ c.lost_reason }}</td></tr>{% endif %}
+  </table>
+  {% if can_assign %}<form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="assign"><select name="recruiter_id" aria-label="Recruiter">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == c.recruiter_id }}>{{ u.full_name }}</option>{% endfor %}</select><button class="btn sm">Change recruiter</button></form>{% endif %}</div>
+
+  <form method="post" class="card" id="profile">{{ csrf() }}<input type="hidden" name="action" value="profile"><h2>Trainer interview & approval</h2>
+    <div class="form-grid">
+      <div class="field"><label>Trainer</label><input name="trainer" value="{{ c.trainer or '' }}"></div>
+      <div class="field"><label>Interview date</label><input type="datetime-local" name="interview_at"></div>
+      <div class="field"><label>Knowledge (1-5)</label><input name="knowledge" inputmode="numeric" value="{{ c.knowledge or '' }}"></div>
+      <div class="field"><label>Skills (1-5)</label><input name="skills" inputmode="numeric" value="{{ c.skills or '' }}"></div>
+      <div class="field"><label>Attitude (1-5)</label><input name="attitude" inputmode="numeric" value="{{ c.attitude or '' }}"></div>
+      <div class="field"><label>Level</label><select name="level"><option value="">—</option>{% for l in LEVELS %}<option {{ 'selected' if c.level == l }}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Drive link (work videos)</label><input name="drive_link" value="{{ c.drive_link or '' }}"></div>
+      <div class="field"><label>Instagram</label><input name="instagram" value="{{ c.instagram or '' }}"></div>
+      <div class="field"><label>KYC (Aadhaar / PAN)</label><input name="kyc_status" value="{{ c.kyc_status or '' }}" placeholder="received / pending"></div>
+      <div class="field full"><label>Trainer remarks</label><textarea name="trainer_remarks" rows="2">{{ c.trainer_remarks or '' }}</textarea></div>
+      <div class="field full"><label><input type="hidden" name="approved" value="0"><input type="checkbox" name="approved" value="1" {{ 'checked' if c.approved }}> Approved for deployment (moves them to “Ready to place”)</label></div>
+    </div>
+    <button class="btn">Save</button></form>
+</div>
+</div>
+<datalist id="areas">{% for a in areas %}<option value="{{ a }}">{% endfor %}</datalist>
+{% endblock %}

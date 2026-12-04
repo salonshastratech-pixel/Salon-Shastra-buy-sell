@@ -51,11 +51,17 @@ MODULES = [
         ("Import", "academy.import_sheet", {}, "crm.import"),
         ("+ New learner", "academy.new", {}, "crm.create"),
     ]},
+    {"key": "staff", "label": "Staff", "icon": "users", "pages": [
+        ("Today's calls", "staff.index", {}, "crm.view"),
+        ("Candidates", "staff.candidates", {}, "crm.view"),
+        ("Salon openings", "staff.openings", {}, "crm.view"),
+        ("Area board", "staff.areas", {}, "crm.view"),
+        ("Placements & fees", "staff.placements", {}, "crm.view"),
+        ("Import", "staff.import_sheet", {}, "crm.import"),
+        ("+ New candidate", "staff.new", {}, "crm.create"),
+    ]},
     {"key": "others", "label": "Others", "icon": "inbox", "pages": [
-        ("All inquiries", "others.index", {}, "crm.view"),
-        ("Job inquiries", "others.index", {"kind": "job"}, "crm.view"),
-        ("Old academy inquiries", "others.index", {"kind": "academy"}, "crm.view"),
-        ("+ Job inquiry", "others.new", {"kind": "job"}, "crm.create"),
+        ("Old inquiries", "others.index", {}, "crm.view"),
     ]},
     {"key": "deals", "label": "Matching & deals", "icon": "link", "pages": [
         ("Match Desk", "matches.desk", {}, "crm.view"),
@@ -100,7 +106,7 @@ ENDPOINT_MODULE = {
     "main.team_board": "team", "team.": "team", "improve.hand_over": "team",
     "sellers.": "owners", "pilot.": "owners", "workflow.progress_preview": "owners",
     "buyers.": "buyers", "investor.": "buyers",
-    "matches.": "deals", "deals.": "deals", "others.": "others", "academy.": "academy",
+    "matches.": "deals", "deals.": "deals", "others.": "others", "academy.": "academy", "staff.": "staff",
     "work.mine": "today", "work.status": "today", "work.team": "team",
     "inbox.": "talk", "forms.": "talk",
     "reports.": "reports", "workflow.sources": "reports", "improve.learning": "reports",
@@ -111,6 +117,7 @@ ENDPOINT_MODULE = {
 PARENT = {
     "others.detail": "others.index", "others.new": "others.index",
     "academy.lead": "academy.leads", "academy.new": "academy.leads", "academy.batch": "academy.courses",
+    "staff.candidate": "staff.candidates", "staff.new": "staff.candidates", "staff.opening": "staff.openings",
     "sellers.detail": "sellers.index", "sellers.new": "sellers.index", "buyers.detail": "buyers.index",
     "buyers.new": "buyers.index", "deals.detail": "deals.index", "matches.detail": "matches.desk",
     "tasks.detail": "tasks.index", "inbox.thread": "inbox.index", "inbox.batch": "inbox.batches",

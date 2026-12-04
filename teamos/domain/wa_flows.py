@@ -382,8 +382,18 @@ def _contact_bits(db, conv: dict) -> tuple[dict | None, dict | None]:
     inq = None if opp else db.one("SELECT * FROM inquiries WHERE (phone_normalized = ? OR alt_phone = ?) ORDER BY id "
                                   "DESC LIMIT 1", (conv["phone"], conv["phone"]))
     if not opp and not inq:
-        inq = academy_bits(db, conv["phone"])
+        inq = academy_bits(db, conv["phone"]) or staff_bits(db, conv["phone"])
     return opp, inq
+
+
+def staff_bits(db, phone: str) -> dict | None:
+    """A Staff candidate, shaped like an inquiry for the flows (kind 'job', the recruiter as owner)."""
+    from . import staff as ST
+    c = ST.find_by_phone(db, phone)
+    if not c:
+        return None
+    return {"_entity": ST.ENTITY, "id": c["id"], "kind": "job", "owner_id": c.get("recruiter_id"),
+            "full_name": c["full_name"], "phone_normalized": c["phone_normalized"], "city": c.get("city")}
 
 
 def academy_bits(db, phone: str) -> dict | None:
@@ -401,7 +411,8 @@ def _etype(inq: dict) -> str:
 
 
 def _inq_link(inq: dict) -> str:
-    return f"/academy/leads/{inq['id']}" if inq.get("_entity") else f"/inquiries/{inq['id']}"
+    return {"academy_lead": f"/academy/leads/{inq['id']}", "staff_candidate": f"/staff/candidates/{inq['id']}"}.get(
+        inq.get("_entity") or "", f"/inquiries/{inq['id']}")
 
 
 def _advisor(db, opp, inq) -> dict | None:
@@ -716,7 +727,7 @@ def _send_form(db, conv, opp, inq, profile_name) -> None:
             else:
                 _callback(db, conv, opp, inq, profile_name)
         return
-    if inq and inq.get("_entity"):                 # Academy learners have no web form: their counsellor calls
+    if inq and inq.get("_entity"):                 # Academy / Staff people have no web form: their counsellor calls
         _callback(db, conv, opp, inq, profile_name)
         return
     if inq:
@@ -754,6 +765,10 @@ def create_for_category(db, conv, kind: str, profile_name: str | None, from_ad: 
     if kind == "academy":
         from . import academy as AC
         AC.lead_from_whatsapp(db, conv, profile_name, from_ad)
+        return
+    if kind == "job":
+        from . import staff as ST
+        ST.from_whatsapp(db, conv, profile_name, from_ad)
         return
     from . import inquiries as Q
     from .progress import round_robin

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Staff{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Staff — today's calls</h1>
+  <div class="sub">{% if everyone %}Everyone's candidates{% else %}Your candidates{% endif %}, most important first. Open one to see what to ask, log the call and offer the nearest openings.</div></div>
+  <div class="actions">{% if team %}<form method="get" class="inline"><select name="who" aria-label="Whose calls" data-autosubmit>
+      <option value="">My calls</option><option value="all" {{ 'selected' if everyone }}>Everyone</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if uid == u.id and not everyone and uid != current_user.id }}>{{ u.full_name }}</option>{% endfor %}</select><noscript><button class="btn sm">Show</button></noscript></form>{% endif %}
+    <a class="btn" href="{{ url_for('staff.openings') }}">+ Salon opening</a>
+    <a class="btn primary" href="{{ url_for('staff.new') }}">+ New candidate</a></div></div>
+
+<div class="kpis card">
+  <div class="kpi"><span class="small muted">Calls today</span><strong>{{ d.calls_today }}</strong><span class="small muted">{% if d.connect_rate is not none %}{{ d.connect_rate }}% connected{% endif %}</span></div>
+  <div class="kpi"><span class="small muted">To call now</span><strong>{{ queue|length }}</strong><span class="small muted">{{ queue|selectattr('priority', 'le', 2)|list|length }} urgent</span></div>
+  <div class="kpi"><span class="small muted">Open candidates</span><strong>{{ '{:,}'.format(d.open) }}</strong></div>
+  <div class="kpi"><span class="small muted">Ready to place</span><strong>{{ d.funnel.approved }}</strong></div>
+  <div class="kpi"><span class="small muted">Jobs open</span><strong>{{ d.openings_open }}</strong></div>
+  <div class="kpi"><span class="small muted">Placed</span><strong>{{ d.funnel.placed }}</strong></div>
+  <div class="kpi"><span class="small muted">Success fees</span><strong>{{ (d.money.received or 0)|inr }}</strong><span class="small muted">{{ ((d.money.fees or 0) - (d.money.received or 0))|inr }} due</span></div>
+</div>
+
+<div class="split day-split">
+  <div>
+    <div class="card flush" id="queue"><div class="card-h"><h2>&nbsp;&nbsp;Call now</h2><span class="small muted">{{ queue|length }} candidates</span></div>
+      <ul class="tasks call-queue">{% for r in queue %}
+        <li class="task prio-{{ r.priority }}"><div>
+          <div class="t"><a href="{{ url_for('staff.candidate', cid=r.id) }}#call">{{ r.full_name }}</a>
+            <span class="badge {{ 'ok' if r.approved else 'grey' }}">{{ r.role_label }}</span> <span class="small muted">{{ r.stage_label }}{% if r.area or r.city %} · {{ r.area or r.city }}{% endif %}</span></div>
+          <div class="meta">{{ r.why }}{% if r.expected_salary %} · expects {{ r.expected_salary|inr }}{% endif %}{% if r.attempts %} · {{ r.attempts }} call{{ 's' if r.attempts > 1 }} so far{% endif %}</div></div>
+          <div class="inline"><a class="btn sm" href="{{ r.phone_normalized|tel }}">📞 Call</a><a class="btn sm primary" href="{{ url_for('staff.candidate', cid=r.id) }}#call">Open</a></div></li>
+      {% else %}<li class="empty">Nobody to call right now. 🎉 Import candidates or pick people near an open job on the area board.</li>{% endfor %}</ul></div>
+  </div>
+  <div>
+    <div class="card"><div class="card-h"><h2>Salons waiting for staff</h2><a class="small" href="{{ url_for('staff.openings') }}">All openings</a></div>
+      <ul class="tasks">{% for o in openings %}<li class="task"><div><div class="t small"><a href="{{ url_for('staff.opening', oid=o.id) }}">{{ o.headcount }} × {{ o.role_label }}</a> · {{ o.salon_name }}</div>
+        <div class="meta">{{ o.area or o.city or '—' }}{% if o.salary_max %} · {{ o.salary_min|inr if o.salary_min else '' }}–{{ o.salary_max|inr }}{% endif %}{% if o.in_progress %} · {{ o.in_progress }} in progress{% endif %}</div></div></li>
+      {% else %}<li class="empty">No open jobs. Add what a salon owner or investor needs — matching starts at once.</li>{% endfor %}</ul></div>
+    <div class="card"><h2>Recruitment funnel</h2>
+      {% set top = d.funnel.values()|max if d.funnel.values()|max else 1 %}
+      <div class="funnel">{% for k in FUNNEL %}<a class="funnel-row" href="{{ url_for('staff.candidates', stage=k) }}"><span>{{ STAGE_LABELS[k] }}</span><span class="bar"><span style="width: {{ (100 * d.funnel[k] / top)|round }}%"></span></span><b>{{ '{:,}'.format(d.funnel[k]) }}</b></a>{% endfor %}</div></div>
+    {% if d.roles %}<details class="card disclose" open><summary>People vs jobs, by role</summary>
+      <div class="table-wrap"><table class="small"><tr><th>Role</th><th>Candidates</th><th>Ready</th><th>Jobs open</th></tr>
+      {% for r in d.roles %}<tr><td><a href="{{ url_for('staff.candidates', role=r.role) }}">{{ r.label }}</a></td><td>{{ '{:,}'.format(r.people) }}</td><td>{{ r.ready or 0 }}</td><td class="{{ 'unknown' if r.needed > (r.ready or 0) }}">{{ r.needed }}</td></tr>{% endfor %}</table></div></details>{% endif %}
+    {% if d.areas %}<details class="card disclose"><summary>Where candidates are</summary>
+      <ul class="tasks">{% for a in d.areas %}<li class="task"><div class="small"><a href="{{ url_for('staff.candidates', q=a.place) }}">{{ a.place }}</a> — <b>{{ a.n }}</b></div></li>{% endfor %}</ul>
+      <a class="small" href="{{ url_for('staff.areas') }}">Open the area board →</a></details>{% endif %}
+    {% if d.team %}<details class="card disclose"><summary>Recruiters</summary>
+      <div class="table-wrap"><table class="small"><tr><th>Recruiter</th><th>Open</th><th>Overdue</th><th>Placed</th></tr>
+      {% for t in d.team %}<tr><td><a href="{{ url_for('staff.index', who=t.id) }}">{{ t.full_name }}</a></td><td>{{ t.open_n }}</td><td>{{ t.overdue }}</td><td>{{ t.placed }}</td></tr>{% endfor %}</table></div></details>{% endif %}
+    {% if d.reasons %}<details class="card disclose"><summary>Why candidates drop out</summary>
+      <ul class="tasks">{% for r in d.reasons %}<li class="task"><div class="small">{{ r.reason }} — <b>{{ r.n }}</b></div></li>{% endfor %}</ul></details>{% endif %}
+  </div>
+</div>
+{% endblock %}

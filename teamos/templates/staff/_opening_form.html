@@ -1,0 +1,21 @@
+{% macro opening_form(o, opp=None) %}
+<div class="form-grid">
+  {% if opp %}<input type="hidden" name="opportunity_id" value="{{ opp.id }}">{% elif o and o.opportunity_id %}<input type="hidden" name="opportunity_id" value="{{ o.opportunity_id }}">{% endif %}
+  <div class="field"><label>Salon</label><input name="salon_name" required value="{{ (o.salon_name if o else (opp.salon or opp.full_name if opp else '')) or '' }}"></div>
+  <div class="field"><label>Role needed</label><select name="role" required><option value="">—</option>{% for k, l in ROLES %}<option value="{{ k }}" {{ 'selected' if o and o.role == k }}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field"><label>How many</label><input name="headcount" inputmode="numeric" value="{{ o.headcount if o else 1 }}"></div>
+  <div class="field"><label>Area</label><input name="area" list="areas" required value="{{ (o.area if o else (opp.locality if opp else '')) or '' }}" placeholder="e.g. Kondapur"><datalist id="areas">{% for a in areas %}<option value="{{ a }}">{% endfor %}</datalist></div>
+  <div class="field"><label>City</label><input name="city" value="{{ (o.city if o else (opp.city if opp else '')) or '' }}"></div>
+  <div class="field"><label>Salary from</label><input name="salary_min" inputmode="numeric" value="{{ o.salary_min or '' if o else '' }}" placeholder="18000"></div>
+  <div class="field"><label>Salary up to</label><input name="salary_max" inputmode="numeric" value="{{ o.salary_max or '' if o else '' }}" placeholder="25000"></div>
+  <div class="field"><label>Gender</label><select name="gender"><option value="any">Any</option><option value="male" {{ 'selected' if o and o.gender == 'male' }}>Male</option><option value="female" {{ 'selected' if o and o.gender == 'female' }}>Female</option></select></div>
+  <div class="field"><label>Min. experience (years)</label><input name="min_experience" value="{{ o.min_experience if o and o.min_experience is not none else '' }}"></div>
+  <div class="field"><label>Food / stay given</label><span class="inline"><select name="food_provided" aria-label="Food"><option value="">Food —</option><option value="yes" {{ 'selected' if o and o.food_provided == 1 }}>Food: yes</option><option value="no" {{ 'selected' if o and o.food_provided == 0 }}>Food: no</option></select><select name="stay_provided" aria-label="Stay"><option value="">Stay —</option><option value="yes" {{ 'selected' if o and o.stay_provided == 1 }}>Stay: yes</option><option value="no" {{ 'selected' if o and o.stay_provided == 0 }}>Stay: no</option></select></span></div>
+  <div class="field"><label>Salon contact</label><input name="poc_name" value="{{ o.poc_name or '' if o else '' }}" placeholder="Name"></div>
+  <div class="field"><label>Contact mobile</label><input name="poc_phone" inputmode="tel" value="{{ (o.poc_phone or '')[-10:] if o else '' }}"></div>
+  <div class="field"><label>Our fee</label><input name="fee_terms" value="{{ o.fee_terms or '' if o else '' }}" placeholder="30% of first month's salary"></div>
+  {% if o %}<div class="field"><label>Status</label><select name="status">{% for k, l in OPENING_STATUSES %}<option value="{{ k }}" {{ 'selected' if o.status == k }}>{{ l }}</option>{% endfor %}</select></div>{% endif %}
+  {% if not opp and not (o and o.opportunity_id) %}<div class="field"><label>Who needs it</label><select name="client_kind"><option value="partner">Partner salon</option><option value="seller" {{ 'selected' if o and o.client_kind == 'seller' }}>Salon owner</option><option value="buyer" {{ 'selected' if o and o.client_kind == 'buyer' }}>Investor</option></select></div>{% endif %}
+  <div class="field full"><label>Notes</label><textarea name="notes" rows="2">{{ o.notes or '' if o else '' }}</textarea></div>
+</div>
+{% endmacro %}

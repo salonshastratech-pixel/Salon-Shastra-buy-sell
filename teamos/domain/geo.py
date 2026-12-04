@@ -155,7 +155,20 @@ def _norm(name) -> str:
     return ALIASES.get(s, s)
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=4096)
+def _coords_cached(name: str):
+    return _coords(name)
+
+
 def coords(name) -> tuple[float, float] | None:
+    """Centre point of an area name (cached: the same names repeat across thousands of records)."""
+    return _coords_cached(str(name or "")) if not isinstance(name, tuple) else name
+
+
+def _coords(name) -> tuple[float, float] | None:
     """Centre point of an area name as people write it ('Kondapur', 'Hitech City', 'S R Nagar', 'Kukatpally, Hyd')."""
     s = _norm(name)
     if not s:

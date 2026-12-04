@@ -99,9 +99,9 @@ def test_import_reads_the_real_sheet_formats(app, db, imported):
     m = A.money_summary(db, ravi["id"])
     assert ravi["stage"] == "enrolled" and m["paid"] == 15000 and m["enrolment"]["joined_on"] == "2026-10-26"
     assert db.scalar("SELECT name FROM academy_batches") == "Male Hairdressing Oct 26th"
-    kasi = lead_by(db, "+919300772008")
-    assert kasi["full_name"] == "Kiran" and kasi["temperature"] == "warm" and kasi["source"] == "Instagram ad"
-    assert kasi["stage"] == "counselling" and kasi["next_follow_up_at"]           # no date on the sheet → call today
+    Kiran = lead_by(db, "+919300772008")
+    assert Kiran["full_name"] == "Kiran" and Kiran["temperature"] == "warm" and Kiran["source"] == "Instagram ad"
+    assert Kiran["stage"] == "counselling" and Kiran["next_follow_up_at"]           # no date on the sheet → call today
     mahesh = lead_by(db, "+919300772007")
     assert mahesh["stage"] == "counselling" and mahesh["next_follow_up_at"]       # not enrolled: still to convince
     assert bhanu["course_name"] == "Salon All-Rounder Program"                     # course read from the ad's name

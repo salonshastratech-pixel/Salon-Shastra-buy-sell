@@ -59,9 +59,42 @@ def save(db, opp: dict | None, inq: dict | None, field: str, answer: str, owner:
         return _opp(db, opp, field, answer, owner)
     if inq and inq.get("_entity") == "academy_lead":
         return _academy(db, inq, field, answer)
+    if inq and inq.get("_entity") == "staff_candidate":
+        return _staff(db, inq, field, answer)
     if inq:
         return _inquiry(db, inq, field, answer)
     return []
+
+
+def _staff(db, ref, field, answer) -> list[str]:
+    from . import staff as ST
+    c = db.one("SELECT * FROM staff_candidates WHERE id = ?", (ref["id"],))
+    upd, saved = {}, []
+    if field == "name" and c["full_name"] in ("Job seeker", "WhatsApp job seeker", "WhatsApp enquiry"):
+        upd["full_name"], _ = answer[:120], saved.append("Name")
+    elif field in ("city", "area") and empty(c.get("current_location")):
+        upd.update(ST.clean({"current_location": answer}))
+        saved.append("Location")
+    elif field == "job_role" and empty(c.get("role")):
+        upd.update(ST.clean({"role_text": answer}))
+        saved.append("Role")
+    elif field == "experience":
+        got = ST.clean({"experience_years": answer, "current_location": answer.split(",")[-1] if "," in answer
+                        else ""})
+        if got.get("experience_years") is not None and c.get("experience_years") is None:
+            upd["experience_years"] = got["experience_years"]
+            saved.append("Experience")
+        if got.get("current_location") and empty(c.get("current_location")):
+            upd.update({k: got[k] for k in ("current_location", "area", "city") if k in got})
+            saved.append("Location")
+    elif field == "salary" and not c.get("expected_salary"):
+        m = ST.money(answer)
+        if m:
+            upd["expected_salary"], _ = m, saved.append("Expected salary")
+    if upd:
+        upd["updated_at"] = now_iso()
+        db.update("staff_candidates", c["id"], upd)
+    return saved
 
 
 def _academy(db, ref, field, answer) -> list[str]:

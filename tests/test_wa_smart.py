@@ -88,7 +88,7 @@ def test_admin_rule_routes_an_ad_by_its_id(wa, db, login):
     out = send(wa, db, "919300770003", MORE, name="Raj", referral={"source_type": "ad", "source_id": "998877",
                                                                     "headline": "We are hiring", "ctwa_clid": "x3"})
     assert out[-1]["template_key"] == "flow:job_menu"
-    assert db.scalar("SELECT kind FROM inquiries WHERE phone_normalized = '+919300770003'") == "job"
+    assert db.scalar("SELECT source FROM staff_candidates WHERE phone_normalized = '+919300770003'") == "meta_ad"
     assert "“998877”" in admin.get("/admin/wa-flows/smart").data.decode()
 
 

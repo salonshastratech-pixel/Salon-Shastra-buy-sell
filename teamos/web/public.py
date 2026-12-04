@@ -284,8 +284,62 @@ def inquiry_form():
         INQ.submit_public(db, kind, answers, final=True, iid=_inq_draft_id(kind))
     except ValidationError as e:
         return _inq_page(kind, answers, {**e.errors, "_": "Please check: " + " ".join(map(str, e.errors.values()))})
+    try:
+        _to_module(db, kind, answers)
+    except Exception:  # noqa: BLE001 — the form is saved as an inquiry either way
+        current_app.logger.exception("online form → Academy / Staff failed")
     F.record_public_hit(db, ip, meta["key"], "submitted")
     return redirect(url_for("public.open_thanks", kind=kind))
+
+
+def _to_module(db, kind: str, a: dict) -> None:
+    """The online form also lands in its own module: a Staff candidate (job) or an Academy learner (course), with the
+    first call on the right person's list and an alert. The same mobile never makes a second record."""
+    from ..domain import tasks as T
+
+    def txt(k):
+        v = a.get(k)
+        return ", ".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v or "").strip()
+    if kind == "job":
+        from ..domain import staff as ST
+        data = {"full_name": txt("full_name"), "phone": txt("phone"), "gender": txt("gender"), "age": txt("age"),
+                "languages": txt("languages"), "role_text": txt("roles"), "experience_years": txt("experience"),
+                "current_salary": txt("current_salary"), "expected_salary": txt("expected_salary"),
+                "notice": txt("join_when"), "preferred_city": txt("work_areas"), "relocate": txt("relocate"),
+                "stay_needed": txt("stay_needed"), "salon_history": txt("current_salon"),
+                "salon_type": txt("salon_type"), "current_location": txt("locality") or txt("city"),
+                "source_detail": "Online job form"}
+        with db:
+            ex = ST.find_by_phone(db, ST.normalize_indian_mobile(data["phone"])[0])
+            if ex:
+                upd = {k: v for k, v in ST.clean(data).items() if v not in (None, "") and ex.get(k) in (None, "")}
+                if upd:
+                    db.update("staff_candidates", ex["id"], upd)
+                T.add_activity(db, None, ST.ENTITY, ex["id"], "system", "Filled the online job form again")
+                return
+            who = ST.pick_recruiter(db)
+            cid, _ = ST.create_candidate(db, None, {**data, "recruiter_id": who,
+                                                    "next_follow_up_at": T.first_contact_due(30)}, source="online_form")
+            if who:
+                T.notify(db, who, "hot_lead", f"New job application online — {data['full_name']}",
+                         f"/staff/candidates/{cid}")
+    elif kind == "academy":
+        from ..domain import academy as AC
+        data = {"full_name": txt("full_name"), "phone": txt("phone"), "age": txt("age"), "education": txt("education"),
+                "profile": txt("occupation"), "course_text": txt("courses"), "batch_text": txt("batch") or
+                txt("join_when"), "city": txt("locality") or txt("city"),
+                "decision_maker": {"self": "self", "parents": "parents", "spouse": "spouse"}.get(
+                    txt("decision_by").lower().split()[0] if txt("decision_by") else "", None),
+                "source_detail": "Online course form"}
+        with db:
+            if AC.find_by_phone(db, AC.normalize_indian_mobile(data["phone"])[0]):
+                return
+            who = AC.pick_counsellor(db)
+            lid, _ = AC.create_lead(db, None, {**data, "counsellor_id": who, "temperature": "hot",
+                                               "next_follow_up_at": T.first_contact_due(15)}, source="online_form")
+            if who:
+                T.notify(db, who, "hot_lead", f"New course enquiry online — {data['full_name']}",
+                         f"/academy/leads/{lid}")
 
 
 @bp.route("/academy/save", methods=["POST"])

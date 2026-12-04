@@ -164,7 +164,13 @@ def import_sheet():
     plan = AI.plan(db, up, counsellor) if up else None
     if request.method == "POST" and request.form.get("action") == "run" and up:
         try:
-            rep = AI.run(db, g.user, up, request.form.getlist("tab"), counsellor)
+            from . import imports_bg
+            rep = imports_bg.start("academy", AI.run, up, request.form.getlist("tab"), counsellor,
+                                   url_for("academy.leads"))
+            if rep is None:
+                flash("Import started in the background — it's a big sheet. You'll get a notification when it's "
+                      "done (usually a few minutes). You can keep working.", "ok")
+                return redirect(url_for("academy.leads"))
             flash(f"Imported: {rep['created']:,} new learners, {rep['merged']:,} already there (details and remarks "
                   f"added), {rep['enrolled']:,} enrolments, {rep['payments']:,} payments; {rep['skipped']:,} rows "
                   "without a valid mobile skipped.", "ok")

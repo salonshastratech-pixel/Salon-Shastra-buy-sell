@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}New candidate · Staff{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>New candidate</h1><div class="sub">A call, a walk-in or a referral. The first call goes on the recruiter's list straight away.</div></div></div>
+<form method="post" class="card">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label>Name</label><input name="full_name" required value="{{ form.full_name or '' }}"></div>
+    <div class="field"><label>Mobile</label><input name="phone" required inputmode="tel" value="{{ form.phone or '' }}" placeholder="98xxxxxxxx"></div>
+    <div class="field"><label>Role</label><select name="role"><option value="">Not known yet</option>{% for k, l in ROLES %}<option value="{{ k }}" {{ 'selected' if form.role == k }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Experience (years)</label><input name="experience_years" value="{{ form.experience_years or '' }}"></div>
+    <div class="field"><label>Stays now (area)</label><input name="current_location" list="areas" value="{{ form.current_location or '' }}"><datalist id="areas">{% for a in areas %}<option value="{{ a }}">{% endfor %}</datalist></div>
+    <div class="field"><label>Expected salary</label><input name="expected_salary" value="{{ form.expected_salary or '' }}"></div>
+    <div class="field"><label>Gender</label><select name="gender"><option value="">—</option><option value="male">Male</option><option value="female">Female</option></select></div>
+    <div class="field"><label>Source</label><select name="source">{% for s in ['walk_in', 'incoming_call', 'whatsapp', 'meta_ad', 'referral', 'job_portal', 'other'] %}<option value="{{ s }}">{{ s|replace('_', ' ')|capitalize }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Recruiter</label><select name="recruiter_id">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == current_user.id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+  </div>
+  <button class="btn primary">Add candidate</button>
+</form>
+{% endblock %}

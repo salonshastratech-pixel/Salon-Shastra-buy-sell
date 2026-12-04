@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}Candidates · Staff{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Candidates</h1><div class="sub">{{ '{:,}'.format(rows|length) }} shown{% if rows|length >= 500 %} (first 500 — narrow the filters){% endif %}. Search near an area to find the closest people for a salon.</div></div>
+  <div class="actions"><a class="btn" href="{{ url_for('staff.import_sheet') }}">Import sheet</a><a class="btn primary" href="{{ url_for('staff.new') }}">+ New candidate</a></div></div>
+
+<form method="get" class="card filters">
+  <div class="form-grid">
+    <div class="field"><label>Search</label><input name="q" value="{{ args.q or '' }}" placeholder="Name, mobile, area, ST-…"></div>
+    <div class="field"><label>Stage</label><select name="stage"><option value="">All open</option><option value="all" {{ 'selected' if args.stage == 'all' }}>Everyone</option>{% for k, l in STAGES %}<option value="{{ k }}" {{ 'selected' if args.stage == k }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Role</label><select name="role"><option value="">Any role</option>{% for k, l in ROLES %}<option value="{{ k }}" {{ 'selected' if args.role == k }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Near area</label><input name="near" value="{{ args.near or '' }}" list="areas" placeholder="e.g. Kondapur"><datalist id="areas">{% for a in areas %}<option value="{{ a }}">{% endfor %}</datalist></div>
+    <div class="field"><label>Within</label><select name="km">{% for k in (3, 5, 10, 20, 40) %}<option value="{{ k }}" {{ 'selected' if (args.km or '10') == k|string }}>{{ k }} km</option>{% endfor %}</select></div>
+    <div class="field"><label>City</label><select name="city"><option value="">Any city</option>{% for c in cities %}<option {{ 'selected' if args.city == c }}>{{ c }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Gender</label><select name="gender"><option value="">Any</option><option value="male" {{ 'selected' if args.gender == 'male' }}>Male</option><option value="female" {{ 'selected' if args.gender == 'female' }}>Female</option></select></div>
+    <div class="field"><label>Recruiter</label><select name="recruiter_id"><option value="">Anyone</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if args.recruiter_id == u.id|string }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Source</label><select name="source"><option value="">Any</option>{% for s in sources %}<option {{ 'selected' if args.source == s }}>{{ s }}</option>{% endfor %}</select></div>
+    <div class="field"><label><input type="checkbox" name="approved" value="1" {{ 'checked' if args.approved == '1' }}> Approved by trainer only</label></div>
+  </div>
+  <button class="btn primary">Show</button> <a class="btn" href="{{ url_for('staff.candidates') }}">Clear</a>
+</form>
+
+<form method="post" class="card flush">{{ csrf() }}
+  {% if can_assign %}<div class="card-h"><div class="inline small">&nbsp;&nbsp;Give the ticked to <select name="recruiter_id" aria-label="Recruiter">{% for u in team %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select><button class="btn sm">Assign</button></div></div>{% endif %}
+  <div class="table-wrap"><table class="small">
+    <tr>{% if can_assign %}<th></th>{% endif %}<th>Candidate</th><th>Role</th><th>Where</th><th>Exp · salary</th><th>Stage</th><th>Next</th><th>Recruiter</th></tr>
+    {% for r in rows %}<tr>
+      {% if can_assign %}<td><input type="checkbox" name="cand_id" value="{{ r.id }}" aria-label="Select {{ r.full_name }}"></td>{% endif %}
+      <td><a href="{{ url_for('staff.candidate', cid=r.id) }}">{{ r.full_name }}</a><div class="muted">{{ r.phone_normalized }} · {{ r.ref_code }}</div></td>
+      <td>{{ r.role_label }}{% if r.approved %} <span class="badge ok">{{ r.level or 'approved' }}</span>{% endif %}{% if r.gender %}<div class="muted">{{ r.gender }}{% if r.age %}, {{ r.age }}{% endif %}</div>{% endif %}</td>
+      <td>{{ r.area or r.current_location or '—' }}{% if r.km is not none %} <b>· {{ r.km }} km</b>{% endif %}<div class="muted">{{ r.city or '' }}{% if r.relocate == 1 %} · will relocate{% endif %}</div></td>
+      <td>{{ (r.experience_years|string ~ ' yrs') if r.experience_years is not none else '—' }}<div class="muted">{% if r.expected_salary %}wants {{ r.expected_salary|inr }}{% elif r.current_salary %}gets {{ r.current_salary|inr }}{% endif %}</div></td>
+      <td><span class="badge {{ 'ok' if r.stage in ('approved', 'placed') else 'bad' if r.stage == 'not_fit' else 'info' }}">{{ STAGE_LABELS[r.stage] }}</span></td>
+      <td>{{ r.next_follow_up_at|ist('%d %b') if r.next_follow_up_at else '—' }}</td>
+      <td>{{ r.recruiter_name or '—' }}</td></tr>
+    {% else %}<tr><td colspan="8" class="empty">No candidates match. Try a bigger distance or fewer filters.</td></tr>{% endfor %}
+  </table></div></form>
+{% endblock %}

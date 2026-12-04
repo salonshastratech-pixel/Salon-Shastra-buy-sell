@@ -151,7 +151,7 @@ def test_bulk_panel_suggests_whom_to_send_what(app, db, login):
     db.execute("UPDATE inquiries SET last_contact_at = ?", (to_iso(now_utc() - timedelta(days=10)),))
     with app.test_request_context():
         ideas = {i["title"]: i for i in SM.broadcast_ideas(db)}
-    assert ideas["Investors on hold for a month"]["count"] == 3 and ideas["Job seekers waiting"]["count"] == 1
+    assert ideas["Investors on hold for a month"]["count"] == 3 and ideas["Staff candidates waiting"]["count"] == 1
     page = login("admin@t.test").get("/inbox/batches").data.decode()
     assert "Suggested broadcasts" in page and "Prepare this batch" in page
     pre = login("admin@t.test").get("/inbox/batches?prefill=1&template_key=inactive_followup&f_kinds=buyer&"

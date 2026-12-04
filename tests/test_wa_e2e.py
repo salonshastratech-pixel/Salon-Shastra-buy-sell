@@ -158,15 +158,16 @@ def test_existing_data_is_never_overwritten_by_an_answer(wa, db):
     assert any("City: Hyderabad" in x for x in _notes(db, bid))                     # kept as a note for the team
 
 
-def test_job_seeker_answers_go_on_the_inquiry(wa, db):
+def test_job_seeker_answers_go_on_the_staff_candidate(wa, db):
     raj = Phone(wa, db, "919300550004", "Raj")
     raj.say("hi")
     raj.tap("start", "Job in a salon")
     assert raj.tap("job_menu", "Quick details")["template_key"] == "flow:job_q_role"
     raj.say("Men's barber")
     assert raj.say("5 years, Ameerpet")["template_key"] == "flow:details_thanks"
-    inq = db.one("SELECT * FROM inquiries WHERE phone_normalized = '+919300550004'")
-    assert inq["kind"] == "job" and inq["interest"] == "Men's barber" and inq["experience"].startswith("5 years")
+    c = db.one("SELECT * FROM staff_candidates WHERE phone_normalized = '+919300550004'")
+    assert c["role"] == "male_hair" and c["experience_years"] == 5 and c["area"] == "Ameerpet"
+    assert c["city"] == "Hyderabad" and c["source"] == "whatsapp"
 
 
 def test_stop_in_the_middle_of_a_flow_stops_everything(wa, db):

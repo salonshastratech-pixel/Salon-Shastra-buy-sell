@@ -202,7 +202,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.jinja_env.globals.update(
         can=can, SF=SF, BF=BF, FT=FT, opp_url=_opp_url, CALL_OUTCOME_LABELS=_call_labels(), AP=_appointments(), LMK=_lead_marks(), ROLE_LABELS=ROLE_LABELS, CAPABILITIES=CAPABILITIES, app_version=__version__, data_notice=os.environ.get("DATA_NOTICE") or "synthetic demo data",
         now_iso=timeutil.now_iso,
-        SWITCH=_switch_side(), get_db_=get_db,
+        SWITCH=_switch_side(), get_db_=get_db, staff_needs=_staff_needs,
         _=lambda s: s,  # customer forms pass a translating `_`; everywhere else text is shown as written
         # A global (not context variable) so imported macros can read it.
         csrf_value=lambda: g.session["csrf_token"] if g.get("session") else "",
@@ -232,12 +232,12 @@ def create_app(overrides: dict | None = None) -> Flask:
         return ctx
 
     from .web import (admin, auth, buyers, channels, deals, forms, improve, imports, inbox, main, matches, pilot, team, investor, ops,
-                      others, proofs, public, records, sellers, tasks, workflow, wa_flows, academy)
+                      others, proofs, public, records, sellers, tasks, workflow, wa_flows, academy, staff)
     for bp in (auth.bp, main.bp, sellers.bp, buyers.bp, tasks.bp, admin.bp, imports.bp, forms.bp, public.bp,
                matches.bp, deals.bp, deals.teaser_public, inbox.bp, inbox.webhook, inbox.reports_bp, improve.bp,
                channels.bp, channels.feed_bp, workflow.bp, workflow.public_bp, workflow.pwa_bp,
                pilot.bp, pilot.public_bp, team.bp, investor.bp, ops.bp, records.bp, others.bp, proofs.bp,
-               wa_flows.bp, wa_flows.media_bp, academy.bp):
+               wa_flows.bp, wa_flows.media_bp, academy.bp, staff.bp):
         app.register_blueprint(bp)
     return app
 
@@ -268,6 +268,15 @@ def _make_error_handler(code, title):
         msg = getattr(e, "description", "") if code == 400 else ""
         return render_template("error.html", code=code, title=title, message=msg), code
     return handler
+
+
+def _staff_needs(opp_id) -> list:
+    from .db import get_db
+    from .domain import staff as ST
+    try:
+        return ST.openings(get_db(), None, opp_id)
+    except Exception:  # noqa: BLE001 — a card never breaks the page
+        return []
 
 
 def _opp_url(kind: str | None, opp_id, **kw) -> str:

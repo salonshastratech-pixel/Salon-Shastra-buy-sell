@@ -20,7 +20,7 @@ from ..timeutil import now_iso, now_utc, to_iso
 from .common import normalize_indian_mobile
 from .errors import PermissionDenied, ValidationError
 
-TYPES = {"seller": "Salon owners", "buyer": "Investors / buyers", "academy": "Academy learners", "job": "Job seekers"}
+TYPES = {"seller": "Salon owners", "buyer": "Investors / buyers", "academy": "Academy learners", "job": "Staff candidates (job seekers)"}
 INQ_KINDS = ("academy", "job")
 OPP_STATUSES = {"active": "Active", "holding": "On hold / nurture", "closed": "Closed (win-back)"}
 MAX_ROWS = 20000
@@ -31,7 +31,9 @@ AUTO_VARS = {"name", "sender", "phone"}          # filled for every person autom
 # Academy learners live in academy_leads (their stage plays the part of the status); old academy inquiries still count.
 INQ_SRC = ("(SELECT id, kind, status, city, locality, owner_id, temperature, last_contact_at, phone_normalized, "
            "full_name, source, ref_code FROM inquiries UNION ALL SELECT id, 'academy', stage, city, NULL, counsellor_id, "
-           "temperature, last_contact_at, phone_normalized, full_name, source, ref_code FROM academy_leads)")
+           "temperature, last_contact_at, phone_normalized, full_name, source, ref_code FROM academy_leads UNION ALL "
+           "SELECT id, 'job', stage, city, COALESCE(area, current_location), recruiter_id, temperature, last_contact_at, "
+           "phone_normalized, full_name, source, ref_code FROM staff_candidates)")
 def inquiry_where(filters: dict) -> tuple[str, list] | None:
     kinds = [k for k in (filters.get("kinds") or []) if k in INQ_KINDS]
     if not kinds:
@@ -50,7 +52,7 @@ def inquiry_where(filters: dict) -> tuple[str, list] | None:
             p += [kind, status]
         w.append("(" + " OR ".join(parts) + ")")
     else:
-        w.append("i.status NOT IN ('closed', 'not_interested', 'not_suitable', 'lost')")
+        w.append("i.status NOT IN ('closed', 'not_interested', 'not_suitable', 'lost', 'not_fit')")
     if (filters.get("city") or "").strip():
         w.append("LOWER(i.city) = LOWER(?)")
         p.append(filters["city"].strip())

@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}{% from "staff/_opening_form.html" import opening_form with context %}
+{% block title %}{{ op.salon_name }} · Staff{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>{{ op.headcount }} × {{ op.role_label }} — {{ op.salon_name }}</h1>
+  <div class="sub">{{ op.ref_code }} · {{ op.area or '—' }}{% if op.city %}, {{ op.city }}{% endif %}{% if op.salary_max %} · {{ op.salary_min|inr if op.salary_min else '' }}–{{ op.salary_max|inr }}{% endif %} · {{ op.filled }} of {{ op.headcount }} joined
+    {% if op.opportunity_id %} · for <a href="{{ opp_url(op.opp_kind, op.opportunity_id) }}">{{ op.opp_ref }}</a>{% endif %}</div></div>
+  <div class="actions">{% if op.poc_phone %}<a class="btn" href="{{ op.poc_phone|tel }}">📞 {{ op.poc_name or 'Salon' }}</a>{% endif %}
+    <span class="badge {{ 'info' if op.status == 'open' else 'ok' if op.status == 'filled' else 'grey' }} big-badge">{{ dict(OPENING_STATUSES)[op.status] }}</span></div></div>
+
+<div class="split">
+<div>
+  <form method="post" class="card flush" id="matches">{{ csrf() }}<input type="hidden" name="action" value="propose">
+    <div class="card-h"><h2>&nbsp;&nbsp;Best candidates — nearest first</h2><button class="btn sm primary">Send ticked profiles</button></div>
+    <div class="table-wrap"><table class="small">
+      <tr><th></th><th>Candidate</th><th>Fit</th><th>Why</th><th>Stage</th></tr>
+      {% for m in matches %}<tr><td><input type="checkbox" name="cand_id" value="{{ m.id }}" aria-label="Select {{ m.full_name }}"></td>
+        <td><a href="{{ url_for('staff.candidate', cid=m.id) }}">{{ m.full_name }}</a><div class="muted">{{ m.phone_normalized }}</div></td>
+        <td><span class="badge {{ 'ok' if m.score >= 70 else 'info' }}">{{ m.score }}%</span></td>
+        <td>{{ m.why|join(' · ') }}</td>
+        <td>{{ m.stage_label }}</td></tr>
+      {% else %}<tr><td colspan="5" class="empty">Nobody suitable nearby yet. Import more candidates, widen the salary, or call candidates who can relocate.</td></tr>{% endfor %}
+    </table></div></form>
+
+  <div class="card" id="placements"><h2>Sent to this salon</h2>
+    {% for p in places %}<form method="post" class="placement-row">{{ csrf() }}<input type="hidden" name="action" value="placement"><input type="hidden" name="placement_id" value="{{ p.id }}">
+      <div class="small"><a href="{{ url_for('staff.candidate', cid=p.candidate_id) }}"><strong>{{ p.full_name }}</strong></a> · <span class="badge {{ 'ok' if p.status == 'joined' else 'bad' if p.status in ('rejected', 'left') else 'info' }}">{{ p.status_label }}</span>{% if p.joined_on %} · joined {{ p.joined_on }}{% endif %}</div>
+      <div class="inline"><select name="status" aria-label="Status">{% for k, l in PLACEMENT_STATUSES %}<option value="{{ k }}" {{ 'selected' if k == p.status }}>{{ l }}</option>{% endfor %}</select>
+        <input name="salary" placeholder="Salary" value="{{ p.salary or '' }}" aria-label="Salary" size="7">
+        <input name="success_fee" placeholder="Success fee" value="{{ p.success_fee or '' }}" aria-label="Success fee" size="7">
+        <input name="fee_received" placeholder="Received" value="{{ p.fee_received or '' }}" aria-label="Received" size="7">
+        <input type="date" name="date" aria-label="Date"><button class="btn sm">Save</button></div></form>
+    {% else %}<p class="small muted">No profiles sent yet.</p>{% endfor %}</div>
+</div>
+<div>
+  <form method="post" class="card">{{ csrf() }}<input type="hidden" name="action" value="edit"><h2>The opening</h2>
+    {{ opening_form(op) }}
+    <button class="btn">Save</button></form>
+</div>
+</div>
+{% endblock %}

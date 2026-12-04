@@ -1390,3 +1390,18 @@ html[data-theme="dark"] .wa-btn { background: #202c33; color: #53bdeb; }
 .timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .timeline li { padding-bottom: 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 [data-lost-only][hidden] { display: none; }
+
+/* WhatsApp Home: big jobs, then what needs you */
+.wa-home-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0 0 14px; }
+.wa-big { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; padding: 18px; transition: transform .1s; }
+.wa-big:hover { transform: translateY(-2px); }
+.wa-big strong { font-size: 17px; }
+.wa-big-ico { font-size: 26px; line-height: 1; }
+.wa-needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wa-need { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.wa-need-n { font-size: 22px; text-align: center; }
+.wa-need.tone-bad { border-left: 4px solid var(--bad); }
+.wa-need.tone-warn { border-left: 4px solid var(--warn); }
+.wa-need.tone-info { border-left: 4px solid var(--ok); }
+.wa-kpis { box-shadow: none; padding: 0; border: 0; }
+@media (max-width: 640px) { .wa-need { grid-template-columns: 40px 1fr; } .wa-need .btn { grid-column: 1 / -1; } }

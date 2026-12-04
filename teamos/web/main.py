@@ -178,7 +178,21 @@ def search():
             "LEFT JOIN users u ON u.id = o.primary_owner_id WHERE lower(c.full_name) LIKE ? OR lower(b.name) LIKE ? "
             "OR lower(b.locality) LIKE ? OR lower(o.ref_code) LIKE ? OR lower(b.city) LIKE ?" + phone_clause +
             " ORDER BY o.updated_at DESC LIMIT 50", params)
-    return render_template("search.html", q=q, results=results, STAGE_LABELS=STAGE_LABELS)
+        # Academy learners and Staff candidates too: name, mobile, area, ref
+        from ..domain import academy as AC
+        from ..domain import staff as ST
+        dl = f"%{digits[-10:]}%" if len(digits) >= 4 else "~nomatch~"
+        people = db.all("SELECT 'academy' AS kind, id, ref_code, full_name, phone_normalized, city AS place, stage FROM "
+                        "academy_leads WHERE LOWER(full_name) LIKE ? OR LOWER(COALESCE(ref_code, '')) LIKE ? OR "
+                        "phone_normalized LIKE ? UNION ALL SELECT 'staff', id, ref_code, full_name, phone_normalized, "
+                        "COALESCE(area, current_location, city), stage FROM staff_candidates WHERE LOWER(full_name) LIKE ? "
+                        "OR LOWER(COALESCE(ref_code, '')) LIKE ? OR phone_normalized LIKE ? OR LOWER(COALESCE(area, "
+                        "current_location, '')) LIKE ? LIMIT 60", (like, like, dl, like, like, dl, like))
+        for p in people:
+            p["stage_label"] = (AC.STAGE_LABELS if p["kind"] == "academy" else ST.STAGE_LABELS).get(p["stage"], p["stage"])
+    else:
+        people = []
+    return render_template("search.html", q=q, results=results, people=people, STAGE_LABELS=STAGE_LABELS)
 
 
 @bp.route("/notifications/read", methods=["POST"])
