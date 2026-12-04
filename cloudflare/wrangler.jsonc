@@ -1,9 +1,9 @@
 // TeamOS on Cloudflare Containers. Built and deployed by Workers Builds on every push to main
-// (Cloudflare dashboard → Workers & Pages → teamos → Settings → Build: root directory "cloudflare",
+// (Cloudflare dashboard → Workers & Pages → salon-shastra-buy-sell → Settings → Build: root directory "cloudflare",
 // deploy command "npx wrangler deploy"). Secrets (DATABASE_URL, SECRET_KEY, FILES_KEY …) are added in the dashboard.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "teamos",
+  "name": "salon-shastra-buy-sell",
   "main": "src/index.js",
   "compatibility_date": "2026-11-20",
   "observability": { "enabled": true },

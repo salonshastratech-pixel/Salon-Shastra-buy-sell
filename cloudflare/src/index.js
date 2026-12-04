@@ -60,7 +60,7 @@ export class TeamOS extends DurableObject {
     const missing = NEEDED.filter((k) => !this.env[k]);
     if (missing.length) {
       return new Response(`TeamOS on Cloudflare is waiting for its settings: ${missing.join(", ")}. Add them under ` +
-        "Workers & Pages → teamos → Settings → Variables and Secrets.", { status: 503 });
+        "Workers & Pages → salon-shastra-buy-sell → Settings → Variables and Secrets.", { status: 503 });
     }
     this.starting ??= this.ready().finally(() => { this.starting = null; });
     await this.starting;
