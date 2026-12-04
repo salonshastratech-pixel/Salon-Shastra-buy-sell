@@ -17,6 +17,13 @@ const NEEDED = ["DATABASE_URL", "SECRET_KEY", "FILES_KEY"];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const busy = () => new Response(
+  "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><meta http-equiv=refresh " +
+  "content=8><title>TeamOS is restarting</title><body style='font-family:system-ui;padding:40px;color:#333'>" +
+  "<h2>TeamOS is restarting</h2><p>This takes a few seconds. The page reloads by itself; if you were saving " +
+  "something, please save it again.</p>",
+  { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Retry-After": "8" } });
+
 export class TeamOS extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -73,14 +80,25 @@ export class TeamOS extends DurableObject {
       return new Response(`TeamOS on Cloudflare is waiting for its settings: ${missing.join(", ")}. Add them under ` +
         "Workers & Pages → salon-shastra-buy-sell → Settings → Variables and Secrets.", { status: 503 });
     }
-    this.starting ??= this.ready().finally(() => { this.starting = null; });
-    await this.starting;
     const url = new URL(request.url);
-    const fwd = new Request("http://container" + url.pathname + url.search, request);
-    fwd.headers.set("X-Forwarded-Proto", "https");
-    fwd.headers.set("X-Forwarded-Host", url.host);
-    fwd.headers.set("X-Forwarded-For", request.headers.get("CF-Connecting-IP") || "");
-    return this.ctx.container.getTcpPort(PORT).fetch(fwd);
+    const safe = request.method === "GET" || request.method === "HEAD";
+    // a short connection drop to the app (e.g. while it restarts) is retried for page loads, and otherwise
+    // answered with a friendly page instead of Cloudflare's "Error 1101"
+    for (let attempt = 0; ; attempt++) {
+      try {
+        this.starting ??= this.ready().finally(() => { this.starting = null; });
+        await this.starting;
+        const fwd = new Request("http://container" + url.pathname + url.search, attempt ? request.clone() : request);
+        fwd.headers.set("X-Forwarded-Proto", "https");
+        fwd.headers.set("X-Forwarded-Host", url.host);
+        fwd.headers.set("X-Forwarded-For", request.headers.get("CF-Connecting-IP") || "");
+        return await this.ctx.container.getTcpPort(PORT).fetch(fwd);
+      } catch (e) {
+        console.log("app not reachable", attempt, String(e));
+        if (!safe || attempt >= 2) return busy();
+        await sleep(1500);
+      }
+    }
   }
 
   async tick() {
