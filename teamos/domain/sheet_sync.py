@@ -268,10 +268,63 @@ def plan(db, filename: str, data: bytes) -> dict:
     return plan_many(db, [(filename, data)])
 
 
+def tab_selected(only, name: str) -> bool:
+    """only: None (all), a plain list (exactly these) or {"pick": [...], "seen": [...]} (the ticked tabs, plus any
+    tab that was not there when they were ticked — a new or renamed tab is brought in, not silently dropped).
+    Names are compared ignoring case, spaces and slashes (the Excel export drops "/" from tab names)."""
+    if only is None:
+        return True
+    def k(x):
+        return re.sub(r"[\s/\\]+", "", str(x or "")).lower()
+    if isinstance(only, dict):
+        return k(name) in {k(t) for t in only.get("pick") or []} or k(name) not in {k(t) for t in only.get("seen") or []}
+    return k(name) in {k(t) for t in only}
+
+
+def meta_layout(rows: list[list[str]]) -> list[list[str]]:
+    """A Meta lead-ads tab the team works in: the export writes the newest lead ABOVE the header row (with a second copy
+    of the header to its right), the header's first cell is blank (it is the lead id) and the team type their call
+    remarks into the column after lead_status, which the export labels "id". Put the header first, keep the lead
+    that sat above it, and name the columns for what they hold. Any other tab comes back unchanged."""
+    top = [i for i, r in enumerate(rows[:3]) if "phone_number" in [c.strip() for c in r]
+           and "full_name" in [c.strip() for c in r]]
+    if not top:
+        return rows
+    hi = next((i for i in top if not SI.ID_LIKE.match((rows[i][0] if rows[i] else "").strip())), None)
+    if hi is None or hi == 0:
+        return rows
+    hdr = list(rows[hi])
+    width = max(i for i, c in enumerate(hdr) if c.strip()) + 1
+    body = rows[hi + 1:]
+    labels = {c.strip() for c in hdr if c.strip()}
+    above = []
+    for r in rows[:hi]:
+        cut = next((i for i, c in enumerate(r) if i > 0 and c.strip() == "id"
+                    and sum(1 for x in r[i:] if x.strip() in labels) >= 3), len(r))
+        if any(c.strip() for c in r[:cut]):
+            above.append(list(r[:cut]))
+    data = above + body
+
+    def column(i):
+        return [r[i].strip() for r in data if i < len(r) and r[i].strip()]
+    if not hdr[0].strip() and sum(1 for v in column(0) if SI.ID_LIKE.match(v)) >= max(1, len(column(0)) // 2):
+        hdr[0] = "id"
+    for i in range(1, max(len(r) for r in data) if data else 0):
+        vals = column(i)
+        if i < len(hdr) and hdr[i].strip() == "id" and vals and \
+                sum(1 for v in vals if SI.ID_LIKE.match(v)) < len(vals) / 2:
+            hdr[i] = "Remarks"
+        elif (i >= len(hdr) or not hdr[i].strip()) and vals and \
+                any(v.upper() != "CREATED" and not SI.ID_LIKE.match(v) for v in vals):
+            hdr += [""] * (i + 1 - len(hdr))
+            hdr[i] = f"Follow-up remarks {i - width + 1}" if i >= width else "Follow-up remarks"
+    return [hdr] + data
+
+
 def _tab_pass(filename: str, data: bytes, only: list[str] | None = None) -> tuple[str, list[dict], list[dict]]:
     """First pass over one workbook: each tab's verdict and its raw rows (not judged yet)."""
     book = re.sub(r"\.(xlsx|csv)$", "", filename or "", flags=re.I)
-    tabs = SI.read_workbook(filename, data)
+    tabs = [(name, meta_layout(rows)) for name, rows in SI.read_workbook(filename, data)]
     headers_by_tab = {}
     for name, rows in tabs:
         hi, hdr = SI.find_header(rows)
@@ -292,7 +345,7 @@ def _tab_pass(filename: str, data: bytes, only: list[str] | None = None) -> tupl
                 mapping[i] = fld
         fields = set(mapping.values())
         verdict = classify_tab(book, name, fields)
-        if only is not None and name not in only:
+        if only is not None and not tab_selected(only, name):
             verdict = {"kind": "skip", "flavour": None, "why": "Not selected for import (Choose tabs)"}
             fields = set()
         body = rows[hi + 1:] if hi is not None else [r for r in rows if any(r)]
@@ -371,8 +424,13 @@ def _judge(x: dict) -> dict:
             if re.search(r"own|co.?owner", dmark, re.I) and kind == "buyer":
                 kind, flavour, reason = "seller", "seek_help", "Tracker says they own a salon — imported as a salon owner"
     dy = (canon.get("describes_you") or "").lower().replace("_", " ")
+    if not why_not and kind == "buyer" and re.search(r"\bi own\b|co.?owner|^salon owner", dy):
+        kind, flavour, reason = "seller", "seek_help", "The sheet says they own a salon — imported as a salon owner"
     if not why_not and dy and not re.search(r"own|owner|partner", dy):
-        if re.search(r"planning to open|new salon|start a salon", dy):
+        if re.search(r"buyer|investor", dy):
+            if kind != "buyer":
+                kind, flavour, reason = "buyer", None, "The sheet marks them as a buyer / investor"
+        elif re.search(r"planning to open|new salon|start a salon", dy):
             kind, flavour, reason = "buyer", "new_salon", "Planning to open a new salon — imported as an investor (new salon)"
         elif re.search(r"manage", dy):
             notes = notes + ["Manages the salon for someone else (not the owner)"]
@@ -634,6 +692,24 @@ def summary(db, import_id: int) -> dict:
 def _owner(db, team: str, load: dict) -> int | None:
     from .progress import round_robin  # the next team member in turn; people marked away are skipped
     return round_robin(db, team)
+
+
+def tab_owner(db, tab: str | None, book: str | None = None, kind: str | None = None) -> int | None:
+    """A tab (or workbook) named after a team member — "Struggling Salons - SHAHEEN", "Harika-Investors" — belongs
+    to that person: the people on it are theirs. Only an exact first-name word counts, and only one person may match.
+    With kind: only when that person works on that side (seller / buyer / general) — an investor found on the salon
+    owners' caller's tab goes to the investor side."""
+    for title in (tab, book):
+        words = {w.lower() for w in re.findall(r"[A-Za-z]{3,}", title or "")}
+        if not words:
+            continue
+        hits = [u["id"] for u in db.all("SELECT id, full_name, team FROM users WHERE is_active = 1 AND role IN "
+                                        "('team_member', 'team_lead', 'super_admin') ORDER BY id")
+                if (u["full_name"] or "").split() and u["full_name"].split()[0].lower() in words
+                and (not kind or u["team"] in (kind, "general", "admin"))]
+        if len(hits) == 1:
+            return hits[0]
+    return None
 
 
 def _next_morning() -> str:
@@ -902,7 +978,7 @@ def _create(db, actor, r, d, u, canon, src_note, load, due) -> int:
     if not r["contact_id"] and r["phone"]:   # created moments ago in this same import (the other side of this person)
         r = {**r, "contact_id": db.scalar("SELECT id FROM contacts WHERE phone_normalized = ? OR alt_phone_normalized = ? "
                                           "ORDER BY id LIMIT 1", (r["phone"], r["phone"]))}
-    owner = _owner(db, r["kind"], load) or actor["id"]
+    owner = tab_owner(db, r["tab"], d.get("book"), r["kind"]) or _owner(db, r["kind"], load) or actor["id"]
     base = {"full_name": _name(canon), "phone": r["phone"], "email": canon.get("email", ""),
             "alt_phone": canon.get("alt_phone", ""),
             "source": "import", "source_note": src_note[:200], "owner_id": str(owner),

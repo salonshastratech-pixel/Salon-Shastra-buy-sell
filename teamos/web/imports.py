@@ -167,7 +167,7 @@ def sheet_tabs(sheet_id):
         if not picked:
             flash("Tick at least one tab.", "error")
             return redirect(url_for("imports.sheet_tabs", sheet_id=sheet_id))
-        CS.set_tabs(db, g.user, sheet_id, picked)
+        CS.set_tabs(db, g.user, sheet_id, picked, [t for t in request.form.getlist("seen") if t])
         res = CS.check(db, db.one("SELECT * FROM connected_sheets WHERE id = ?", (sheet_id,)), g.user)
         flash(f"{len(picked)} tab{'s' if len(picked) != 1 else ''} chosen. Checked now: {res}", "ok")
         return redirect(url_for("imports.index") + "#sheets")
@@ -177,8 +177,9 @@ def sheet_tabs(sheet_id):
         flash(" ".join(str(v) for v in e.errors.values()), "error")
         return redirect(url_for("imports.index") + "#sheets")
     current = CS.chosen(s)
+    from ..domain.sheet_sync import tab_selected as SS_tab_selected
     for t in tabs:
-        t["checked"] = (t["name"] in current) if current else t["kind"] in ("seller", "buyer")
+        t["checked"] = SS_tab_selected(current, t["name"]) if current else t["kind"] in ("seller", "buyer")
     return render_template("imports/sheet_tabs.html", sheet=s, tabs=tabs, chosen_before=bool(current))
 
 

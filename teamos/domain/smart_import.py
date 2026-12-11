@@ -87,7 +87,7 @@ COLUMNS = [
     ("services", "s", [r"revenue.?generating services|services contribute|main revenue services"]),
     ("billing_software", "s", [r"billing software|track sales|tracking system|revenue recording"]),
     ("prepaid", "s", [r"prepaid packages"]),
-    ("describes_you", "c", [r"best describes you|describes you"]),
+    ("describes_you", "c", [r"best describes you|describes you", r"^salon owner\s*/\s*buyer"]),
     ("looking_to_buy", "b", [r"looking to buy a salon"]),
     ("new_salon_kind", "b", [r"kind of salon do you want to open"]),
     ("budget", "b", [r"invest(ment)?\s*(budget|range)|how much do you want to invest|planned total investment|"

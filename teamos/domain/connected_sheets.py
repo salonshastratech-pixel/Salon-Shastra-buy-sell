@@ -134,7 +134,15 @@ def check(db, sheet: dict, actor: dict | None = None, fetcher=None) -> str:
         else:
             p = SS.plan_many(db, [(name, data, chosen(sheet))])
             new = sum(1 for r in p["rows"] if r["action"] == "create")
-            if not new:
+            known = sum(1 for r in p["rows"] if r["action"] == "update")
+            if not new and sheet.get("auto_import") and known:
+                # nobody new, but the team may have typed remarks / follow-ups: sync them onto the records
+                import_id = SS.create_import(db, actor, f"{sheet['name']} - {name}", data, chosen(sheet))
+                counts = SS.commit(db, actor, import_id, live=True)
+                changed = counts.get("changed", 0) + counts.get("understood", 0)
+                result = ("Checked: no new people. " + (f"{counts.get('changed', 0)} record(s) updated from the "
+                          "team's latest remarks." if changed else "Nothing new on existing records."))
+            elif not new:
                 result = "Checked: no new people (everyone is already in TeamOS)."
             elif sheet.get("auto_import"):
                 import_id = SS.create_import(db, actor, f"{sheet['name']} - {name}", data, chosen(sheet))
@@ -173,8 +181,9 @@ def check_all(db, fetcher=None) -> str:
 
 
 
-def chosen(sheet: dict) -> list[str] | None:
-    """The tabs picked for this sheet (None = every lead tab)."""
+def chosen(sheet: dict) -> list[str] | dict | None:
+    """The tabs picked for this sheet: None = every lead tab; {"pick": [...], "seen": [...]} = the ticked tabs plus
+    any tab added or renamed since (not in "seen"); an older plain list = exactly those tabs."""
     import json
     try:
         tabs = json.loads(sheet.get("tabs") or "null")
@@ -191,10 +200,11 @@ def tab_list(url: str, fetcher=None) -> list[dict]:
     return [{"name": t["name"], "rows": t["rows"], "kind": t["kind"], "why": t["why"]} for t in info]
 
 
-def set_tabs(db, actor, sheet_id: int, tabs: list[str]) -> None:
+def set_tabs(db, actor, sheet_id: int, tabs: list[str], seen: list[str] | None = None) -> None:
     import json
     _need(db, actor)
+    value = ({"pick": tabs, "seen": seen} if seen else tabs) if tabs else None
     with db:
         db.execute("UPDATE connected_sheets SET tabs = ?, last_sha = NULL WHERE id = ?",   # re-check with the new choice
-                   (json.dumps(tabs) if tabs else None, sheet_id))
+                   (json.dumps(value) if value else None, sheet_id))
         audit.record(db, actor["id"], "sheet.tabs", "connected_sheet", sheet_id, {"tabs": tabs})
