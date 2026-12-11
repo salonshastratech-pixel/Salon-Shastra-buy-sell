@@ -101,6 +101,16 @@ export class TeamOS extends DurableObject {
     }
   }
 
+  // the old instance: stop its app (and any background work in it) so only one copy runs
+  async retire() {
+    const c = this.ctx.container;
+    if (c?.running) {
+      await c.destroy("moved to the Asia-Pacific instance");
+      return "stopped";
+    }
+    return "";
+  }
+
   async tick() {
     const missing = NEEDED.filter((k) => !this.env[k]);
     if (missing.length) return "waiting for settings";
@@ -113,11 +123,17 @@ export class TeamOS extends DurableObject {
   }
 }
 
+// One app instance, like Render. It is created in Asia-Pacific, next to the database (Supabase Singapore): every page
+// makes many database calls, and from Europe each one took ~165 ms. (A location is fixed when an instance is first
+// created, so moving it needs a new name; the old European instance "main" is shut down by the cron below.)
+const app = (env) => env.APP.get(env.APP.idFromName("main-apac"), { locationHint: "apac" });
+
 export default {
   async fetch(request, env) {
-    return env.APP.getByName("main").fetch(request);   // one app instance, like Render
+    return app(env).fetch(request);
   },
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(env.APP.getByName("main").tick().then((r) => console.log("tick", r)));
+    ctx.waitUntil(app(env).tick().then((r) => console.log("tick", r)));
+    ctx.waitUntil(env.APP.getByName("main").retire().then((r) => r && console.log("old instance", r)));
   },
 };
