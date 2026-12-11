@@ -147,7 +147,15 @@ def sender_number(db, actor, conv: dict | None = None, free_text: bool = False) 
     if free_text and conv and conv.get("business_number_id"):
         return conv["business_number_id"]
     if actor:
-        return db.scalar("SELECT wa_phone_number_id FROM users WHERE id = ?", (actor["id"],)) or None
+        u = db.one("SELECT full_name, wa_phone_number_id FROM users WHERE id = ?", (actor["id"],))
+        if not u or not u["wa_phone_number_id"]:
+            return None
+        from .wa_health import last_check
+        line = next((ln for ln in (last_check(db) or {}).get("lines", [])
+                     if ln[0] == f"Team number {u['full_name']}"), None)
+        if line and not line[1]:
+            return None       # Meta said this person's own number isn't ready: send from the company number
+        return u["wa_phone_number_id"]
     return None
 
 

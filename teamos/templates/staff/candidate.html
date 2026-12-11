@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% extends "base.html" %}{% from "macros.html" import csrf, wa_record_buttons %}
 {% block title %}{{ c.full_name }} · Staff{% endblock %}
 {% block content %}
 <div class="ph"><div>
@@ -8,7 +8,7 @@
     <span class="badge {{ 'bad' if c.temperature == 'hot' else 'grey' }}">{{ c.temperature or 'warm' }}</span>
     {{ c.ref_code }} · {{ c.role_label }}{% if c.area or c.current_location %} · {{ c.area or c.current_location }}{% endif %} · recruiter {{ c.recruiter_name or '—' }}</div></div>
   <div class="actions"><a class="btn primary" href="{{ c.phone_normalized|tel }}">📞 {{ c.phone_normalized }}</a>
-    <a class="btn" href="https://wa.me/{{ (c.phone_normalized or '')|replace('+', '') }}" target="_blank" rel="noopener">WhatsApp</a></div></div>
+    {{ wa_record_buttons('staff_candidate', c.id, c.phone_normalized) }}</div></div>
 
 {% if c.next_follow_up_at %}<div class="flash {{ 'error' if c.next_follow_up_at < now_iso() else 'ok' }} small">Next follow-up: <strong>{{ c.next_follow_up_at|ist('%a %d %b, %I:%M %p') }}</strong>{% if c.interview_at %} · trainer interview {{ c.interview_at|ist('%a %d %b, %I:%M %p') }}{% endif %}</div>{% endif %}
 

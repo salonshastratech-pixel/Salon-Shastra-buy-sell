@@ -37,10 +37,13 @@ def summary(db, user: dict, config=None) -> dict:
                         "unread > 0")
     need(unassigned, "new chats nobody has picked up", "Take one, or give it to the right person.",
          "/inbox/?q=unassigned", "Pick up")
+    from . import wa_health
+    prob = wa_health.problem(db)
     failed = _n(db, "SELECT COUNT(*) FROM messages WHERE direction = 'out' AND status = 'failed' AND created_at >= ?",
                 day)
-    need(failed, "messages failed in the last 24 hours", "Usually a wrong number or the person blocked us — open the "
-         "chat to see why and call them instead.", "/inbox/?q=open", "See them")
+    if not prob:
+        need(failed, "messages failed in the last 24 hours", "Usually a wrong number or the person blocked us — open "
+             "the chat to see why and call them instead.", "/inbox/?q=open", "See them")
     stopped = _n(db, "SELECT COUNT(*) FROM conversations WHERE flow_step IS NOT NULL AND flow_step NOT IN "
                      "('details_thanks', 'callback_booked', 'advisor', 'not_interested', 'after_hours') AND "
                      "last_inbound_at < ? AND last_inbound_at >= ?",
@@ -61,8 +64,14 @@ def summary(db, user: dict, config=None) -> dict:
              "Add numbers", "info")
         if not wa["live"]:
             needs.insert(0, {"n": "!", "title": "WhatsApp is in test mode", "why": "Nothing reaches customers until "
-                             "it is connected and switched to live.", "link": "/admin/whatsapp#live",
+                             "it is connected and switched to live.", "link": "/admin/whatsapp#steps",
                              "label": "Open settings", "tone": "bad"})
+    if prob:
+        needs.insert(0, {"n": prob["failed"], "title": f"messages not going out — {prob['title']}",
+                         "why": (prob["fix"] if admin else "An admin needs to fix this in WhatsApp settings.") +
+                         " Meanwhile the WhatsApp buttons open your own WhatsApp with a ready message.",
+                         "link": "/admin/whatsapp#steps" if admin else "/inbox/", "label": "Fix it" if admin else
+                         "Chats", "tone": "bad"})
     today = {
         "sent": sent_today,
         "delivered": _n(db, "SELECT COUNT(*) FROM messages WHERE direction = 'out' AND status IN ('delivered', 'read') "
@@ -81,7 +90,7 @@ def summary(db, user: dict, config=None) -> dict:
     except Exception:  # noqa: BLE001
         ideas = []
     ideas = [i for i in ideas if i.get("count")]
-    return {"wa": wa, "standing": st, "cap": cap, "left": max(cap - sent_today, 0), "needs": needs, "today": today,
+    return {"wa": wa, "problem": prob, "standing": st, "cap": cap, "left": max(cap - sent_today, 0), "needs": needs, "today": today,
             "ideas": ideas[:4], "admin": admin,
             "templates_ok": _n(db, "SELECT COUNT(*) FROM message_templates WHERE meta_status = 'APPROVED'"),
             "flows": _n(db, "SELECT COUNT(*) FROM wa_flow_steps WHERE is_active = 1")}

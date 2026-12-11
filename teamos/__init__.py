@@ -139,6 +139,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.jinja_env.filters["rel"] = timeutil.relative
     app.jinja_env.filters["tel"] = _tel_link
     app.jinja_env.filters["nice"] = _nice
+    app.jinja_env.filters["wa_why"] = lambda d: __import__("teamos.domain.wa_health", fromlist=["explain"]).explain(d)["title"]
 
     def _source_detail(v):
         """Where a lead came from, readable: 'google-sheet-1BiG… · File · Tab' → 'Google Sheet: File › Tab'."""
@@ -203,6 +204,7 @@ def create_app(overrides: dict | None = None) -> Flask:
         can=can, SF=SF, BF=BF, FT=FT, opp_url=_opp_url, CALL_OUTCOME_LABELS=_call_labels(), AP=_appointments(), LMK=_lead_marks(), ROLE_LABELS=ROLE_LABELS, CAPABILITIES=CAPABILITIES, app_version=__version__, data_notice=os.environ.get("DATA_NOTICE") or "synthetic demo data",
         now_iso=timeutil.now_iso,
         SWITCH=_switch_side(), get_db_=get_db, staff_needs=_staff_needs,
+        wa_problem=_wa_problem,
         _=lambda s: s,  # customer forms pass a translating `_`; everywhere else text is shown as written
         # A global (not context variable) so imported macros can read it.
         csrf_value=lambda: g.session["csrf_token"] if g.get("session") else "",
@@ -268,6 +270,17 @@ def _make_error_handler(code, title):
         msg = getattr(e, "description", "") if code == 400 else ""
         return render_template("error.html", code=code, title=title, message=msg), code
     return handler
+
+
+def _wa_problem():
+    """The account-wide WhatsApp problem (API blocked, token expired …) for banners, or None. Once per request."""
+    if "_wa_problem" not in g:
+        try:
+            from .domain import wa_health
+            g._wa_problem = wa_health.problem(get_db())
+        except Exception:  # noqa: BLE001 — a banner never breaks a page
+            g._wa_problem = None
+    return g._wa_problem
 
 
 def _staff_needs(opp_id) -> list:

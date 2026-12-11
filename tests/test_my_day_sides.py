@@ -30,13 +30,13 @@ def test_own_side_first_other_side_folded_but_there(db, login):
     s, b = _seller(db, "seller@t.test"), _buyer(db, "seller@t.test")
     _overdue(db, s)
     _overdue(db, b)
-    page = login("seller@t.test").get("/").data.decode()
+    page = login("seller@t.test").get("/?view=list").data.decode()
     assert "your priority: <strong>Salon owners</strong>" in page
     card = page.split('id="overdue"', 1)[1].split('id="today"', 1)[0]
     main, folded = card.split('class="other-side"', 1)
     assert "Glow" in main and "Ravi Investor" not in main
     assert "Buyers &amp; investors — also yours (1)" in folded and "Ravi Investor" in folded
-    page = login("buyer@t.test").get("/").data.decode()
+    page = login("buyer@t.test").get("/?view=list").data.decode()
     assert "your priority: <strong>Buyers &amp; investors</strong>" in page
 
 
@@ -44,7 +44,7 @@ def test_pass_a_lead_from_my_day(db, login):
     b = _buyer(db, "seller@t.test")
     harika = user(db, "buyer@t.test")
     c = login("seller@t.test")
-    page = c.get("/").data.decode()
+    page = c.get("/?view=list").data.decode()
     assert f'action="/records/{b}/pass"' in page
     pick = re.search(rf'action="/records/{b}/pass".*?<select name="to_id">(.*?)</select>', page, re.S).group(1)
     assert re.search(rf'<option value="{harika["id"]}" selected', pick)      # the buyers person is suggested
@@ -55,7 +55,7 @@ def test_pass_a_lead_from_my_day(db, login):
                                              (b,))} == {harika["id"]}
     assert db.scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title LIKE 'You now own%'",
                      (harika["id"],)) == 1
-    hp = login("buyer@t.test").get("/").data.decode()
+    hp = login("buyer@t.test").get("/?view=list").data.decode()
     assert "Passed to you" in hp and "Shaheen Seller" in hp and "investor, wants Kukatpally" in hp
     r = login("fin@t.test").post(f"/records/{b}/pass", {"to_id": str(user(db, 'seller@t.test')['id'])})
     assert r.status_code in (302, 403) and db.scalar("SELECT primary_owner_id FROM opportunities WHERE id = ?",

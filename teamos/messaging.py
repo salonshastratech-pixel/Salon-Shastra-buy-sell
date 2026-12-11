@@ -310,15 +310,78 @@ def _graph(method: str, path: str, token: str, timeout: float = 15) -> tuple[boo
         return False, {"error": str(e)[:200]}
 
 
-def connect_and_check(config=None) -> list[tuple[str, bool, str]]:
+NEEDED_SCOPES = ("whatsapp_business_messaging", "whatsapp_business_management")
+
+
+def token_info(token: str) -> dict:
+    """What Meta says about a token: valid?, expiry, permissions, and the WhatsApp accounts it can reach.
+    {ok, error?, expires ('never' / ISO date), missing [scopes], wabas [ids]}"""
+    from urllib.parse import quote
+    ok, d = _graph("GET", f"debug_token?input_token={quote(token)}", token)
+    if not ok:
+        return {"ok": False, "error": d.get("error", "Meta did not answer")}
+    d = d.get("data") or {}
+    if not d.get("is_valid"):
+        return {"ok": False, "error": ((d.get("error") or {}).get("message") or "Meta says the token is not valid "
+                                       "(code 190)")}
+    scopes = set(d.get("scopes") or [])
+    wabas = []
+    for g in d.get("granular_scopes") or []:
+        if g.get("scope") == "whatsapp_business_management":
+            wabas += [str(t) for t in g.get("target_ids") or []]
+    exp = d.get("expires_at") or 0
+    import datetime as _dt
+    return {"ok": True, "missing": [s for s in NEEDED_SCOPES if s not in scopes], "wabas": wabas,
+            "expires": "never" if not exp else _dt.datetime.fromtimestamp(exp, _dt.timezone.utc).strftime("%Y-%m-%d"),
+            "app": d.get("application")}
+
+
+def discover(token: str) -> dict:
+    """From the token alone: the WhatsApp accounts and their numbers, so nobody has to copy IDs by hand.
+    {ok, error?, token: token_info, accounts: [{id, name, numbers: [{id, number, name, platform, status}]}]}"""
+    info = token_info(token)
+    if not info["ok"]:
+        return {"ok": False, "error": info["error"], "token": info, "accounts": []}
+    accounts = []
+    for waba in info["wabas"]:
+        ok, acc = _graph("GET", f"{waba}?fields=name", token)
+        ok2, nums = _graph("GET", f"{waba}/phone_numbers?fields=id,display_phone_number,verified_name,platform_type,"
+                                  "status,quality_rating", token)
+        accounts.append({"id": waba, "name": acc.get("name") if ok else None,
+                         "numbers": [{"id": n.get("id"), "number": n.get("display_phone_number"),
+                                      "name": n.get("verified_name"), "platform": n.get("platform_type"),
+                                      "status": n.get("status")} for n in (nums.get("data") or [])] if ok2 else [],
+                         "error": None if ok2 else nums.get("error")})
+    return {"ok": True, "token": info, "accounts": accounts,
+            "error": None if accounts else "The token can't see any WhatsApp account — in System users → TeamOS → "
+            "Assign assets, add the WhatsApp account with Full control, then make the token again."}
+
+
+def connect_and_check(config=None, team: list | None = None) -> list[tuple[str, bool, str]]:
     """Admin button: make sure Meta sends this WhatsApp account's messages to our app (subscribed_apps), and report
-    the number's state. Only uses the saved IDs and token; returns readable lines (label, ok, detail)."""
+    the token, the number's state and each team member's own API number. Only uses the saved IDs and token; returns
+    readable lines (label, ok, detail)."""
     token = _cfg("WHATSAPP_ACCESS_TOKEN", config)
     waba = _cfg("WHATSAPP_BUSINESS_ACCOUNT_ID", config)
     pid = _cfg("WHATSAPP_PHONE_NUMBER_ID", config)
-    if not (token and waba and pid):
-        return [("Settings", False, "Fill in the WhatsApp Business account ID, phone number ID and access token first.")]
+    if not token:
+        return [("Access token", False, "No access token saved yet — paste it in step 1.")]
     out = []
+    ti = token_info(token)
+    if not ti["ok"]:
+        return [("Access token", False, ti["error"])]
+    out.append(("Access token", not ti["missing"],
+                f"valid · expires {ti['expires']}" + (f" · missing permission: {', '.join(ti['missing'])}"
+                                                      if ti["missing"] else " · both WhatsApp permissions")))
+    if ti["expires"] != "never":
+        out.append(("Token lasts forever", False, f"This token expires on {ti['expires']} — make a system-user token "
+                    "with expiry “Never” so WhatsApp doesn't stop by itself."))
+    if not (waba and pid):
+        out.append(("Account and number IDs", False, "Not filled in — press “Find my numbers”."))
+        return out
+    if ti["wabas"] and waba not in ti["wabas"]:
+        out.append(("Account ID", False, f"This token can't reach WhatsApp account {waba} — press “Find my numbers” "
+                    "or give the system user access to it (Assign assets → Full control)."))
     ok, num = _graph("GET", f"{pid}?fields=display_phone_number,verified_name,name_status,quality_rating,"
                             "platform_type,code_verification_status,status", token)
     if ok:
@@ -348,6 +411,23 @@ def connect_and_check(config=None) -> list[tuple[str, bool, str]]:
                     f"{TIER_LABEL.get(st.get('tier'), st.get('tier') or 'not reported')} · business verification "
                     f"{(st.get('verification') or 'unknown').lower().replace('_', ' ')}"))
         out.append(("_standing", True, json.dumps(st)))
+    for u in team or []:
+        nid = u.get("wa_phone_number_id")
+        if not nid:
+            continue
+        ok, n = _graph("GET", f"{nid}?fields=display_phone_number,platform_type,status", token)
+        if not ok:
+            out.append((f"Team number {u['full_name']}", False, f"Meta doesn't know number ID {nid} for this token "
+                        f"({n.get('error')}). If this is their WhatsApp Business app on the phone, clear the Meta "
+                        "phone number ID and keep only the number."))
+        else:
+            good = n.get("platform_type") == "CLOUD_API" and (n.get("status") or "CONNECTED") in ("CONNECTED",)
+            out.append((f"Team number {u['full_name']}", good,
+                        f"{n.get('display_phone_number')} works on the company API" if good else
+                        f"{n.get('display_phone_number')} is not ready on the Cloud API "
+                        f"({n.get('platform_type') or '?'} · {(n.get('status') or '?').lower()}). Messages from "
+                        "this person go wrong until it is — or clear the Meta phone number ID to use the company "
+                        "number."))
     return out
 
 

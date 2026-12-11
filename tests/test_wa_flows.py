@@ -188,7 +188,7 @@ def test_whatsapp_has_its_own_section_in_tools_and_admin(flows, db, login):
     tools = admin.get("/tools").data.decode()
     assert '/admin/whatsapp' in tools and "E-mail, AI assistant" in tools
     hub = admin.get("/admin/whatsapp").data.decode()
-    for part in ("Connection settings", "Team WhatsApp numbers", "WhatsApp standing with Meta", "Message log from Meta",
+    for part in ("All connection settings", "Set-up steps", "Team WhatsApp numbers", "WhatsApp standing with Meta", "Message log from Meta",
                  "/admin/wa-flows/", "/admin/templates", "/inbox/batches", "/whatsapp/", "GO LIVE"):
         assert part in hub, part
     integ = admin.get("/admin/integrations").data.decode()

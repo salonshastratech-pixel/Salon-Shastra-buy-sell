@@ -367,16 +367,29 @@ def _integrations_page(template: str):
         except ValueError as e:
             flash(str(e), "error")
         return redirect(request.path + "#standing")
+    if act == "wa_discover":
+        return _wa_discover(db)
+    if act == "wa_pick":
+        return _wa_pick(db)
     if act == "wa_connect":
-        lines = messaging.connect_and_check(current_app.config)
+        from ..domain import wa_health as H
+        team = db.all("SELECT full_name, wa_phone_number_id FROM users WHERE is_active = 1 AND "
+                      "wa_phone_number_id IS NOT NULL AND wa_phone_number_id <> ''")
+        lines = messaging.connect_and_check(current_app.config, team=team)
         for label, _ok, detail in lines:
             if label == "_standing":
                 messaging.save_standing(db, __import__("json").loads(detail))
         lines = [ln for ln in lines if ln[0] != "_standing"]
+        H.save_check(db, lines)
         audit.record(db, g.user["id"], "integration.whatsapp_connect", None, None, {"ok": all(l[1] for l in lines)})
         for label, ok_, detail in lines:
-            flash(f"{'✅' if ok_ else '⚠️'} {label}: {detail}", "ok" if ok_ else "error")
-        return redirect(request.path + "#whatsapp")
+            if ok_:
+                flash(f"✅ {label}: {detail}", "ok")
+            else:
+                e = H.explain(detail)
+                flash(f"⚠️ {label}: {e['title']}. {e['fix']} (Meta said: {detail[:160]})"
+                      if e["title"] not in detail else f"⚠️ {label}: {detail}", "error")
+        return redirect(request.path + "#steps")
     if request.method == "POST" and request.form.get("action") == "team_number":
         f = request.form
         try:
@@ -386,6 +399,7 @@ def _integrations_page(template: str):
             flash(" ".join(str(v) for v in e.errors.values()), "error")
         return redirect(request.path + "#numbers")
     cfg = current_app.config
+    from ..domain import wa_health as H
     events = db.all("SELECT * FROM webhook_events ORDER BY id DESC LIMIT 30")
     import os as _os
     from_server = {k for k in IG.SETTINGS if cfg.get(k) not in (None, "") or _os.environ.get(k)}
@@ -401,8 +415,106 @@ def _integrations_page(template: str):
                            st=messaging.standing(db), can_set_limit=True, LIMITS=messaging.LIMIT_CHOICES,
                            TIER_LABEL=messaging.TIER_LABEL, secrets_unreadable=IG.secrets_unreadable(db),
                            key_problem=__import__("teamos.files", fromlist=["key_problem"]).key_problem(),
+                           ck=H.checklist(db, cfg), team_status=H.team_numbers(db), discovered=_discovered(db),
                            team=db.all("SELECT id, full_name, role, wa_number, wa_phone_number_id FROM users WHERE "
                                        "is_active = 1 AND role <> 'finance' ORDER BY full_name"))
+
+
+DISCOVERED_KEY = "WHATSAPP_DISCOVERED"
+
+
+def _discovered(db) -> list:
+    import json as _json
+    try:
+        return _json.loads(db.scalar("SELECT value FROM integration_settings WHERE key = ?", (DISCOVERED_KEY,)) or "[]")
+    except ValueError:
+        return []
+
+
+def _put_setting(db, key, value):
+    from ..timeutil import now_iso
+    ex = db.one("SELECT id FROM integration_settings WHERE key = ?", (key,))
+    with db:
+        if ex:
+            db.update("integration_settings", ex["id"], {"value": value, "updated_by": g.user["id"],
+                                                         "updated_at": now_iso()})
+        else:
+            db.insert("integration_settings", {"key": key, "value": value, "is_secret": 0,
+                                               "updated_by": g.user["id"], "updated_at": now_iso()})
+
+
+def _wa_discover(db):
+    """Step 1 in one go: save the pasted token (if any), ask Meta which WhatsApp accounts and numbers it reaches,
+    and fill in the IDs. With one company number nothing more is asked; with several the admin picks one."""
+    import json as _json
+    from flask import current_app
+    from .. import integrations as IG
+    from .. import messaging
+    tok = (request.form.get("WHATSAPP_ACCESS_TOKEN") or "").strip()
+    try:
+        if tok:
+            IG.save(db, g.user, {"WHATSAPP_ACCESS_TOKEN": tok})
+            g.pop("_integration_overlay", None)
+    except ValidationError as e:
+        flash(" ".join(str(v) for v in e.errors.values()), "error")
+        return redirect(request.path + "#steps")
+    token = tok or messaging._cfg("WHATSAPP_ACCESS_TOKEN", current_app.config)
+    if not token:
+        flash("Paste the access token first.", "error")
+        return redirect(request.path + "#steps")
+    found = messaging.discover(token)
+    if not found["ok"] or not found["accounts"]:
+        from ..domain import wa_health as H
+        e = H.explain(found.get("error"))
+        flash(f"⚠️ {e['title']}. {e['fix']} (Meta said: {(found.get('error') or '')[:160]})", "error")
+        return redirect(request.path + "#steps")
+    ti = found["token"]
+    if ti["missing"]:
+        flash(f"⚠️ The token is missing: {', '.join(ti['missing'])}. Make it again with both WhatsApp permissions.",
+              "error")
+    if ti["expires"] != "never":
+        flash(f"⚠️ This token expires on {ti['expires']}. Use a system-user token with expiry “Never”.", "error")
+    nums = [(a, n) for a in found["accounts"] for n in a["numbers"]]
+    api = [(a, n) for a, n in nums if n.get("platform") == "CLOUD_API"]
+    _put_setting(db, DISCOVERED_KEY, _json.dumps(found["accounts"]))
+    if len(api) == 1 or len(nums) == 1:
+        a, n = (api or nums)[0]
+        _save_pick(db, a["id"], n["id"], n.get("number"))
+        flash(f"✅ Found {n.get('number')} ({n.get('name') or a.get('name') or 'WhatsApp'}) — account and number IDs "
+              "filled in. Next: press “Check connection”.", "ok")
+    elif not nums:
+        flash("⚠️ The WhatsApp account has no phone number on the Cloud API yet. Add it in WhatsApp Manager → Phone "
+              "numbers.", "error")
+    else:
+        flash(f"Found {len(nums)} numbers — choose the company number below.", "ok")
+    return redirect(request.path + "#steps")
+
+
+def _save_pick(db, waba, pid, number):
+    from .. import integrations as IG
+    vals = {"WHATSAPP_BUSINESS_ACCOUNT_ID": str(waba), "WHATSAPP_PHONE_NUMBER_ID": str(pid)}
+    if number:
+        digits = "".join(ch for ch in number if ch.isdigit() or ch == "+")
+        vals["WHATSAPP_DISPLAY_NUMBER"] = digits if digits.startswith("+") else "+" + digits
+    IG.save(db, g.user, {k: v for k, v in vals.items() if k in IG.SETTINGS})
+    g.pop("_integration_overlay", None)
+
+
+def _wa_pick(db):
+    import json as _json
+    raw = db.scalar("SELECT value FROM integration_settings WHERE key = ?", (DISCOVERED_KEY,)) or "[]"
+    waba, pid = request.form.get("waba"), request.form.get("pid")
+    for a in _json.loads(raw):
+        for n in a["numbers"]:
+            if a["id"] == waba and n["id"] == pid:
+                try:
+                    _save_pick(db, waba, pid, n.get("number"))
+                    flash(f"✅ {n.get('number')} is now the company number. Next: press “Check connection”.", "ok")
+                except ValidationError as e:
+                    flash(" ".join(str(v) for v in e.errors.values()), "error")
+                return redirect(request.path + "#steps")
+    flash("That number isn't in the list any more — press “Find my numbers” again.", "error")
+    return redirect(request.path + "#steps")
 
 
 @bp.route("/templates", methods=["GET", "POST"])

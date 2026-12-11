@@ -121,7 +121,8 @@ def test_importing_twice_never_duplicates(app, db, imported):
 def test_call_queue_puts_the_right_people_first(app, db, imported):
     harika = db.scalar("SELECT id FROM users WHERE full_name = 'Harika'")
     a = lead_by(db, "+919300772001")
-    db.execute("UPDATE academy_leads SET next_follow_up_at = ? WHERE id = ?", (to_iso(now_utc() - timedelta(hours=5)),
+    # the most overdue follow-up (other imported leads may also be overdue depending on the hour the test runs)
+    db.execute("UPDATE academy_leads SET next_follow_up_at = ? WHERE id = ?", (to_iso(now_utc() - timedelta(days=30)),
                                                                                a["id"]))
     q = A.queue(db, harika)
     assert q[0]["id"] == a["id"] and "overdue" in q[0]["why"]

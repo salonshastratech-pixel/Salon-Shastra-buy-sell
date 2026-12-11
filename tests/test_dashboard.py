@@ -50,13 +50,13 @@ def test_numbers_count_each_bucket_for_a_person(db, login):
 
 def test_my_day_and_founder_desk_show_the_numbers(db, login):
     _lead(db, "9000012011")
-    page = login("seller@t.test").get("/").data.decode()
+    page = login("seller@t.test").get("/?view=list").data.decode()
     for label in ("New leads today", "Calls to make", "Calls made", "Productive", "Follow-ups due", "Missed",
                   "Waiting for first call", "New leads", "Came in", "My latest activity"):
         assert label in page, label
     assert "Whole team today" not in page                       # team-wide table: founder and team lead only
     admin = login("admin@t.test")
-    page = admin.get("/").data.decode()
+    page = admin.get("/?view=list").data.decode()
     assert "Whole team today" in page and "Team today" in page and "Salon 9000012011" in page
     desk = admin.get("/desk").data.decode()
     assert "Team today" in desk and "Waiting 1st call" in desk and "Came in" in desk

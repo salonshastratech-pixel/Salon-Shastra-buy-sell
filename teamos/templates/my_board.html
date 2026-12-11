@@ -1,0 +1,102 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}My Day{% endblock %}
+{% block content %}
+{% set c = b.counts %}
+<div class="ph">
+  <div><h1>{% if own %}Good to see you, {{ current_user.full_name.split()[0] }}{% else %}{{ person.full_name }}'s board{% endif %}</h1>
+  <div class="sub">{{ now_iso()|ist('%A, %d %B %Y') }} · drag a card to another column, or use its buttons{% if not own %} · you are looking at {{ person.full_name.split()[0] }}'s work{% endif %}</div></div>
+  <div class="actions">
+    {% if is_lead %}<form method="get" class="inline"><select name="who" data-autosubmit aria-label="Whose board"><option value="{{ current_user.id }}">My board</option>{% for u in team if u.id != current_user.id %}<option value="{{ u.id }}" {{ 'selected' if u.id == person.id }}>{{ u.full_name }}</option>{% endfor %}</select></form>{% endif %}
+    {% if can('crm.create') and own %}<a class="btn primary sm" href="{{ url_for('sellers.new') }}">+ Seller lead</a><a class="btn primary sm" href="{{ url_for('buyers.new') }}">+ Buyer lead</a>{% endif %}
+    <a class="btn sm" href="{{ url_for('main.my_day', view='list') }}" title="The previous list layout">List view</a></div>
+</div>
+
+<div class="kb-strip">
+  <span class="kb-stat {{ 'bad' if c.overdue }}"><b>{{ c.overdue }}</b> overdue</span>
+  <span class="kb-stat"><b>{{ c.today }}</b> today</span>
+  <span class="kb-stat info"><b>{{ c.new }}</b> new for you</span>
+  <span class="kb-stat ok"><b>{{ c.done }}</b> done today</span>
+  {% if alerts %}<a class="kb-stat hot" href="#alerts"><b>{{ alerts|length }}</b> alert{{ 's' if alerts|length > 1 }}</a>{% endif %}
+  {% for t in targets %}<span class="kb-target {{ 'done' if t.done }}" title="Today's target"><span>{{ t.label }} {{ t.got }}/{{ t.target }}{{ ' ✓' if t.done }}</span><progress value="{{ t.got }}" max="{{ t.target }}"></progress></span>{% endfor %}
+  {% if not c.overdue and not c.today and not c.new %}<span class="kb-stat ok">All clear ✓</span>{% endif %}
+</div>
+
+<div class="kb" data-board data-back="{{ request.full_path }}">
+  {% for col in b.columns %}
+  <section class="kb-col kb-{{ col.key }}" data-col="{{ col.key }}" data-more="{{ col.more }}" aria-label="{{ col.label }}" {{ 'data-drop' if col.key in ('today', 'tomorrow', 'later', 'done') }}>
+    <h2 class="kb-h">{{ col.label }} <span class="kb-n">{{ col.cards|length + col.more }}</span></h2>
+    <div class="kb-list">
+    {% for k in col.cards %}
+      <article class="kb-card tone-{{ k.tone }}{{ ' hot' if k.hot }}{{ ' is-done' if col.key == 'done' }}" data-key="{{ k.key }}" data-type="{{ k.type }}" data-id="{{ k.id }}" {{ 'draggable=true' if k.type != 'link' and col.key != 'done' }}>
+        <div class="kb-top"><span class="kb-kind">{{ k.kind_label }}</span>{% if k.hot and col.key != 'done' %}<span class="kb-flag">🔥</span>{% endif %}
+          {% if k.due and col.key != 'new' %}<span class="kb-due {{ 'late' if col.key == 'overdue' }}">{{ k.done_at|ist('%I:%M %p') if col.key == 'done' else k.due|rel }}</span>{% endif %}</div>
+        <a class="kb-title" href="{{ k.task_url if k.type == 'task' and col.key != 'done' else k.url }}">{{ k.title }}</a>
+        {% if k.name %}<a class="kb-name" href="{{ k.url }}">{{ k.name }}</a>{% endif %}
+        {% if k.sub %}<div class="kb-sub">{{ k.sub }}</div>{% endif %}
+        {% if col.key == 'done' and k.outcome %}<div class="kb-sub">“{{ k.outcome[:90] }}”</div>{% endif %}
+        {% if col.key != 'done' and k.type != 'link' %}
+        <div class="kb-actions">
+          {% if k.type == 'task' %}<button type="button" class="kb-btn ok" data-done title="Mark done">✓ Done</button>{% else %}<a class="kb-btn ok" href="{{ k.task_url }}" title="Log the call">✓ Log call</a>{% endif %}
+          {% if k.phone %}<a class="kb-btn" href="{{ k.phone|tel }}" data-call-log title="Call {{ k.phone }}">📞</a>
+            {% if k.opp_id %}<form method="post" action="{{ url_for('inbox.wa_open', opp_id=k.opp_id) }}" target="_blank" class="inline">{{ csrf() }}<button class="kb-btn wa" title="WhatsApp">WA</button></form>
+            {% elif k.entity in ('academy_lead', 'staff_candidate', 'inquiry') %}<form method="post" action="{{ url_for('inbox.wa_phone') }}" target="_blank" class="inline">{{ csrf() }}<input type="hidden" name="entity" value="{{ k.entity }}"><input type="hidden" name="id" value="{{ k.eid }}"><button class="kb-btn wa" title="WhatsApp">WA</button></form>{% endif %}
+          {% endif %}
+          <form method="post" action="{{ url_for('main.board_move') }}" class="inline kb-move">{{ csrf() }}<input type="hidden" name="type" value="{{ k.type }}"><input type="hidden" name="id" value="{{ k.id }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+            <select name="to" aria-label="Move {{ k.title }} to"><option value="">Move…</option>{% for m, ml in (('today', 'Today'), ('tomorrow', 'Tomorrow'), ('later', 'Later')) if m != col.key %}<option value="{{ m }}">{{ ml }}</option>{% endfor %}</select><noscript><button class="kb-btn">Go</button></noscript></form>
+        </div>{% endif %}
+      </article>
+    {% else %}
+      <p class="kb-empty">{{ {'new': 'Nothing new.', 'overdue': 'Nothing overdue 🎉', 'today': 'Nothing due today.', 'tomorrow': 'Nothing yet.', 'later': 'Nothing planned.', 'done': 'Drag finished cards here.'}[col.key] }}</p>
+    {% endfor %}
+    </div>
+    {% if col.more %}<a class="kb-more-link" href="{{ url_for('tasks.index') }}">+ {{ col.more }} more — open all tasks</a>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+<dialog class="kb-dialog" data-done-dialog>
+  <form method="dialog" data-done-form>
+    <h2>Mark done</h2>
+    <p class="small muted" data-done-title></p>
+    <div class="field"><label for="kb-outcome">What happened? (one line)</label>
+      <input id="kb-outcome" name="outcome" required maxlength="1000" placeholder="e.g. Spoke to him — visiting Saturday">
+      <div class="kb-quick">{% for q in ('Spoke — interested', 'No answer', 'Call back later', 'Sent details on WhatsApp', 'Not interested') %}<button type="button" class="chip" data-quick="{{ q }}">{{ q }}</button>{% endfor %}</div></div>
+    <fieldset class="kb-next"><legend>Next step <span class="small muted">(needed when the record would have none)</span></legend>
+      <div class="field"><input name="next_title" placeholder="e.g. Call again about the visit" maxlength="200"></div>
+      <div class="kb-quick">{% for q, lbl in (('tomorrow', 'Tomorrow'), ('3days', 'In 3 days'), ('week', 'Next week')) %}<button type="button" class="chip" data-when="{{ q }}">{{ lbl }}</button>{% endfor %}
+        <input type="datetime-local" name="next_due" aria-label="When"></div></fieldset>
+    <p class="err" data-done-err hidden></p>
+    <div class="inline"><button class="btn primary" value="ok">Done</button><button class="btn" value="cancel" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<div class="split kb-more">
+  <div>
+    {% if own %}{% with items = smart_for_me(), title = 'Do these first' %}{% include "smart/_next_steps.html" %}{% endwith %}{% endif %}
+    {% if no_next %}<details class="card disclose" {{ 'open' if no_next|length <= 3 }}><summary>No next step yet <span class="badge bad">{{ no_next|length }}</span></summary>
+      <p class="small muted">Every live record needs a next step so nothing slips.</p>
+      <ul class="tasks">{% for o in no_next[:30] %}<li class="task"><div><div class="t"><a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }} · {{ o.salon_name or o.contact_name }}</a></div><div class="meta">{{ o.contact_name }} · {{ STAGE_LABELS.get(o.stage) }}</div></div><div><a class="btn sm" href="{{ opp_url(o.kind, o.id) }}">Add next step</a></div></li>{% endfor %}</ul></details>{% endif %}
+    {% if stuck %}<details class="card disclose" id="stuck"><summary>Not moving <span class="badge warn">{{ stuck|length }}</span></summary>
+      <p class="small muted">Records that have sat in one stage longer than usual. One suggested push each.</p>
+      <ul class="tasks">{% for x in stuck %}<li class="task"><div><div class="t small"><a href="{{ url_for('deals.detail', deal_id=x.id) if x.kind == 'deal' else opp_url(x.kind, x.id) }}">{{ x.ref_code }} · {{ x.name }}</a> <span class="badge grey">{{ x.stage_label }} · {{ x.days }} days</span></div><div class="meta">{{ x.push }}</div></div></li>{% endfor %}</ul></details>{% endif %}
+    {% if is_lead and team %}<div class="card"><div class="card-h"><h2>Team today</h2><span class="small muted">open anyone's board</span></div>
+      <div class="table-wrap"><table class="small"><tr><th>Person</th><th>Overdue</th><th>Today</th><th>Done</th></tr>
+        {% for u in team %}<tr><td><a href="{{ url_for('main.my_day', who=u.id) }}">{{ u.full_name }}</a></td><td class="{{ 'unknown' if u.overdue }}">{{ u.overdue }}</td><td>{{ u.today }}</td><td>{{ u.done }}</td></tr>{% endfor %}</table></div></div>{% endif %}
+    {% if match_tiles %}<div class="card"><div class="card-h"><h2>Matches waiting</h2></div>
+      <div class="tiles">{% for t in match_tiles %}<a class="tile {{ 'hot' if t.key in ('new','ready') }}" href="{{ url_for('matches.desk', queue=t.key, mine='1') }}"><span class="n">{{ t.count }}</span><span class="l">{{ t.label }}</span></a>{% endfor %}</div></div>{% endif %}
+  </div>
+  <div>
+    {% if own and alerts %}<div class="card" id="alerts"><div class="card-h"><h2>Alerts</h2><form method="post" action="{{ url_for('main.notifications_read') }}">{{ csrf() }}<button class="btn link small">Mark all read</button></form></div>
+      <ul class="tasks">{% for n in alerts[:8] %}<li class="task"><div><div class="t small">{% if n.link %}<a href="{{ n.link }}">{{ n.title }}</a>{% else %}{{ n.title }}{% endif %}</div><div class="meta">{{ n.created_at|rel }}</div></div></li>{% endfor %}</ul></div>{% endif %}
+    {% if own %}<details class="card disclose" id="give-task-box"><summary>➕ Give someone a task</summary>
+      {% with back="/#give-task" %}{% include "_give_task.html" %}{% endwith %}</details>{% endif %}
+    {% if saved_new %}<div class="card small">{% for sv in saved_new %}<a class="stat-chip info" href="{{ url_for('workflow.open_search', sid=sv.id) }}" title="New since you last looked"><b>{{ sv.new }}</b> new · {{ sv.name }}</a>{% endfor %}</div>{% endif %}
+    {% if own %}<form method="post" action="{{ url_for('main.digest_toggle') }}" class="card small inline">{{ csrf() }}
+      <span>Morning e-mail summary:</span>
+      {% if current_user.digest_opt_in %}<input type="hidden" name="on" value="0"><button class="btn sm">Turn off</button>{% else %}<input type="hidden" name="on" value="1"><button class="btn sm">Turn on</button>{% endif %}
+      <a class="small" href="{{ url_for('main.digest_preview') }}">Preview</a></form>{% endif %}
+    <div class="card push-nudge" data-push-nudge hidden><div><strong>Get alerts on this phone</strong><div class="small muted">New leads, hot leads and due follow-ups — even when TeamOS is closed.</div></div><a class="btn primary sm" href="{{ url_for('main.notification_settings') }}">Turn on</a></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='board.js') }}"></script>{% endblock %}

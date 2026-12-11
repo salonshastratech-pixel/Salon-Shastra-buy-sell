@@ -10,7 +10,7 @@ def test_uat34_my_day_groups_overdue_today_and_shows_reasons(login, db):
     c.post("/sellers/new", SELLER_FORM)
     tid = db.scalar("SELECT id FROM tasks")
     db.execute("UPDATE tasks SET due_at = ? WHERE id = ?", (to_iso(now_utc() - timedelta(hours=2)), tid))
-    page = c.get("/").data.decode()
+    page = c.get("/?view=list").data.decode()
     assert "Overdue" in page and "first-contact SLA" in page and "First call: Test Owner" in page
 
 

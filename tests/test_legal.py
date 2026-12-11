@@ -33,6 +33,10 @@ def test_connect_and_check_and_real_test_message(db, login, monkeypatch):
 
     def fake_graph(method, path, token, timeout=15):
         calls.append((method, path))
+        if path.startswith("debug_token"):
+            return True, {"data": {"is_valid": True, "expires_at": 0, "scopes": list(M.NEEDED_SCOPES),
+                                   "granular_scopes": [{"scope": "whatsapp_business_management",
+                                                        "target_ids": ["1364860231191250"]}]}}
         if path.startswith("580520328479798"):
             return True, {"display_phone_number": "+91 86868 78090", "verified_name": "Salon Shastra",
                           "name_status": "APPROVED", "quality_rating": "GREEN", "platform_type": "CLOUD_API"}

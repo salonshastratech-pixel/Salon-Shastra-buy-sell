@@ -33,6 +33,91 @@ def _sort(tasks):
 @bp.route("/")
 @login_required
 def my_day():
+    view = request.args.get("view") or request.cookies.get("day_view") or "board"
+    if view == "board":
+        resp = _my_board()
+    else:
+        resp = _my_day_list()
+    if request.args.get("view") in ("board", "list"):
+        from flask import make_response
+        resp = make_response(resp)
+        resp.set_cookie("day_view", request.args["view"], max_age=365 * 86400, samesite="Lax")
+    return resp
+
+
+def _my_board():
+    """Kanban: the person's work by when it is due. Team leads can open anyone's board."""
+    from flask import abort
+    from ..domain import board as BD
+    from ..domain import dashboard as DB
+    from ..domain import worklog as WL
+    from ..domain import matching as MM
+    db = get_db()
+    who = request.args.get("who", type=int) or g.user["id"]
+    if not BD.can_view(db, g.user, who):
+        abort(403)
+    person = db.one("SELECT id, full_name, role FROM users WHERE id = ?", (who,))
+    if not person:
+        abort(404)
+    is_lead = g.user["role"] in BD.LEADS
+    data = BD.board(db, who)
+    colleagues = db.all("SELECT id, full_name FROM users WHERE is_active = 1 AND id <> ? AND role IN "
+                        "('team_member', 'team_lead', 'super_admin') ORDER BY full_name", (g.user["id"],))
+    notes = db.all("SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC LIMIT 8",
+                   (g.user["id"],))
+    people = db.all("SELECT id, full_name FROM users WHERE is_active = 1 AND role IN "
+                    "('team_member', 'team_lead', 'super_admin') ORDER BY full_name")
+    gave_open = db.scalar("SELECT COUNT(*) FROM tasks WHERE creator_id = ? AND assignee_id <> ? AND status = 'open' "
+                          "AND task_type IN ('other', 'visit')", (g.user["id"], g.user["id"]))
+    no_next = db.all("SELECT o.*, c.full_name AS contact_name, b.name AS salon_name FROM opportunities o "
+                     "JOIN contacts c ON c.id = o.contact_id LEFT JOIN salon_businesses b ON b.id = o.business_id "
+                     "WHERE o.primary_owner_id = ? AND o.status IN ('active','holding') AND NOT EXISTS "
+                     "(SELECT 1 FROM tasks t WHERE t.entity_type = 'opportunity' AND t.entity_id = o.id "
+                     "AND t.status = 'open')", (who,))
+    from ..domain import saved_searches as SSR
+    return render_template("my_board.html", b=data, person=person, own=who == g.user["id"], is_lead=is_lead,
+                           no_next=no_next, STAGE_LABELS=STAGE_LABELS,
+                           stuck=P.stuck(db, owner_id=who, limit=10) if g.user["role"] != "finance" else [],
+                           saved_new=[s for s in SSR.mine(db, g.user["id"]) if s["new"]][:4]
+                           if who == g.user["id"] else [],
+                           team=BD.team_summary(db) if is_lead else [], targets=WL.progress(db, g.user)
+                           if who == g.user["id"] else [], nums=DB.numbers(db, [who]), colleagues=colleagues,
+                           alerts=notes, people=people, gave_open=gave_open, match_tiles=[t for t in MM.my_tiles(db, who) if t.get("count")]
+                           if g.user["role"] != "finance" else [])
+
+
+@bp.route("/board/move", methods=["POST"])
+@login_required
+def board_move():
+    """Drag-and-drop (JSON) or the card's buttons (form): move a card to Today / Tomorrow / Later / Done."""
+    from flask import flash, jsonify
+    from ..domain import board as BD
+    from ..domain.errors import PermissionDenied, ValidationError
+    from ..timeutil import parse_local_input
+    db = get_db()
+    f = request.get_json(silent=True) or request.form
+    wants_json = request.is_json
+    try:
+        res = BD.move(db, g.user, f.get("type") or "task", int(f.get("id") or 0), f.get("to") or "",
+                      f.get("outcome"), f.get("next_title"), parse_local_input(f.get("next_due")))
+        if wants_json:
+            return jsonify(res)
+        flash("Done. Nice work." if res["column"] == "done" else f"Moved to {res['column']}.", "ok")
+    except ValidationError as e:
+        msg = " ".join(str(v) for v in (e.errors.values() if isinstance(e.errors, dict) else [e.errors]))
+        need_next = isinstance(e.errors, dict) and "next_title" in e.errors
+        if wants_json:
+            return jsonify({"ok": False, "error": msg, "need_next": need_next,
+                            "need_outcome": isinstance(e.errors, dict) and "outcome" in e.errors}), 400
+        flash(msg, "error")
+    except PermissionDenied:
+        if wants_json:
+            return jsonify({"ok": False, "error": "You can't move someone else's card."}), 403
+        flash("You can't move someone else's card.", "error")
+    return redirect(safe_next(f.get("back") or "", url_for("main.my_day")))
+
+
+def _my_day_list():
     db = get_db()
     now = now_iso()
     day_start, day_end = ist_day_bounds()

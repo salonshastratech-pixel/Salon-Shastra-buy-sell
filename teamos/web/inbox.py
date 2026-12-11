@@ -217,7 +217,8 @@ def wa_open(opp_id):
     if o["do_not_contact"]:
         flash("This person asked not to be contacted.", "error")
         return redirect(url_for(ep, opp_id=opp_id))
-    if messaging.whatsapp_status(current_app.config)["live"]:
+    from ..domain import wa_health as H
+    if request.form.get("via") != "phone" and H.usable(db, current_app.config):
         return start(opp_id)
     digits = "".join(ch for ch in o["phone_normalized"] if ch.isdigit())
     digits = "91" + digits if len(digits) == 10 else digits
@@ -228,6 +229,48 @@ def wa_open(opp_id):
         I_T.add_activity(db, g.user["id"], "opportunity", opp_id, "note", "WhatsApp opened from TeamOS (personal WhatsApp)")
         from ..domain.timeline import mark_contacted
         mark_contacted(db, opp_id)
+    return redirect(f"https://wa.me/{digits}?text={quote(text)}")
+
+
+PHONE_ENTITIES = {"academy_lead": ("academy_leads", "academy.lead", "lead_id"),
+                  "staff_candidate": ("staff_candidates", "staff.candidate", "cid"),
+                  "inquiry": ("inquiries", "others.detail", "iid")}
+
+
+@bp.route("/wa-phone", methods=["POST"])
+@require("crm.log_activity")
+def wa_phone():
+    """One-click WhatsApp for any record with a mobile (Academy, Staff, Others): the TeamOS chat on the company
+    number when it works, otherwise the team member's own WhatsApp with a ready greeting. Noted on the record."""
+    from urllib.parse import quote
+
+    from ..domain import tasks as T_
+    from ..domain import wa_health as H
+    db = get_db()
+    ent, rid = request.form.get("entity"), int(request.form.get("id") or 0)
+    if ent not in PHONE_ENTITIES:
+        abort(404)
+    table, ep, arg = PHONE_ENTITIES[ent]
+    row = db.one(f"SELECT * FROM {table} WHERE id = ?", (rid,))
+    phone = (row or {}).get("alt_phone") if ent == "inquiry" and (row or {}).get("alt_phone") else \
+        (row or {}).get("phone_normalized")
+    if not row or not phone:
+        abort(404)
+    if row.get("do_not_contact"):
+        flash("This person asked not to be contacted.", "error")
+        return redirect(url_for(ep, **{arg: rid}))
+    if request.form.get("via") != "phone" and H.usable(db, current_app.config):
+        with db:
+            conv = I.conversation_for(db, phone, row.get("contact_id"))
+            T_.add_activity(db, g.user["id"], ent, rid, "note", "WhatsApp chat opened in TeamOS (company number)")
+        return _back(conv["id"])
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    digits = "91" + digits if len(digits) == 10 else digits
+    first = (row.get("full_name") or row.get("name") or "").split(" ")[0] or "Sir/Madam"
+    me = (g.user.get("full_name") or "").split(" ")[0]
+    text = f"Hello {first}, this is {me} from Salon Shastra." if me else f"Hello {first}, greetings from Salon Shastra."
+    with db:
+        T_.add_activity(db, g.user["id"], ent, rid, "note", "WhatsApp opened from TeamOS (own WhatsApp)")
     return redirect(f"https://wa.me/{digits}?text={quote(text)}")
 
 

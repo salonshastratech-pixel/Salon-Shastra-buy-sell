@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% extends "base.html" %}{% from "macros.html" import csrf, wa_record_buttons %}
 {% block title %}{{ ld.full_name }} · Academy{% endblock %}
 {% block content %}
 <div class="ph"><div>
@@ -7,7 +7,7 @@
     <span class="badge {{ 'bad' if ld.temperature == 'hot' else 'grey' }}">{{ ld.temperature or 'warm' }}</span>
     {{ ld.ref_code }} · {{ ld.course_name or ld.course_text or 'course not known yet' }}{% if ld.city %} · {{ ld.city }}{% endif %} · counsellor {{ ld.counsellor_name or '—' }}</div></div>
   <div class="actions"><a class="btn primary" href="{{ ld.phone_normalized|tel }}">📞 {{ ld.phone_normalized }}</a>
-    <a class="btn" href="https://wa.me/{{ (ld.phone_normalized or '')|replace('+', '') }}" target="_blank" rel="noopener">WhatsApp</a></div></div>
+    {{ wa_record_buttons('academy_lead', ld.id, ld.phone_normalized) }}</div></div>
 
 {% if ld.next_follow_up_at %}<div class="flash {{ 'error' if ld.next_follow_up_at < now_iso() else 'ok' }} small">Next follow-up: <strong>{{ ld.next_follow_up_at|ist('%a %d %b, %I:%M %p') }}</strong>{% if ld.visit_at %} · visit {{ ld.visit_at|ist('%a %d %b, %I:%M %p') }}{% endif %}</div>{% endif %}
 

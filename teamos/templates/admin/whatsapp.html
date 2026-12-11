@@ -1,67 +1,95 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}{% from "admin/_settings_form.html" import settings_form with context %}
 {% block title %}WhatsApp settings{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>WhatsApp settings</h1><div class="sub">The company number's connection to Meta, its standing and daily limit, and each team member's own number that goes into automatic messages.</div></div>
-  <span class="badge {{ 'ok' if wa.live else 'warn' }} big-badge">{{ 'LIVE' if wa.live else 'TEST-ONLY' }}</span></div>
+<div class="ph"><div><h1>WhatsApp settings</h1><div class="sub">Connect the company WhatsApp number in a few steps. Each step shows whether it works and the one thing to do next.</div></div>
+  <span class="badge {{ 'ok' if ck.usable else 'bad' if ck.problem else 'warn' }} big-badge">{{ '🟢 Working' if ck.usable else '🔴 Not sending' if ck.problem else '🟡 Not live' }}</span></div>
 {% include "whatsapp/_nav.html" %}
-{% if key_problem %}<div class="flash error"><strong>This server's FILES_KEY setting is wrong: {{ key_problem }}.</strong> Copy <code>FILES_KEY</code> again from Render → Environment (click the eye icon first) into Cloudflare → salon-shastra-buy-sell → Settings → Variables and Secrets → Edit → Deploy, then reload this page.</div>{% elif secrets_unreadable %}<div class="flash error"><strong>Saved WhatsApp keys can't be opened on this server.</strong> The access token, app secret and verify token are saved (encrypted), but this server's <code>FILES_KEY</code> setting is not exactly the one they were saved with. Copy <code>FILES_KEY</code> again from the old server (Render → Environment) into Cloudflare → salon-shastra-buy-sell → Settings → Variables and Secrets — no spaces or quotes — and reload this page. Nothing needs to be typed again here.</div>{% endif %}
+{% if key_problem %}<div class="flash error"><strong>This server's FILES_KEY setting is wrong: {{ key_problem }}.</strong> Copy <code>FILES_KEY</code> again from Render → Environment (click the eye icon first) into Cloudflare → salon-shastra-buy-sell → Settings → Variables and Secrets → Edit → Deploy, then reload this page.</div>{% elif secrets_unreadable %}<div class="flash error"><strong>Saved WhatsApp keys can't be opened on this server.</strong> The access token, app secret and verify token are saved (encrypted), but this server's <code>FILES_KEY</code> setting is not exactly the one they were saved with. Copy <code>FILES_KEY</code> again from the old server (Render → Environment) into Cloudflare → salon-shastra-buy-sell → Settings → Variables and Secrets — no spaces or quotes — and reload this page.</div>{% endif %}
+{% if ck.problem %}<div class="flash error wa-problem"><strong>🔴 WhatsApp messages are not going out: {{ ck.problem.title }}.</strong> {{ ck.problem.failed }} failed since {{ ck.problem.since|ist('%d %b') }}.
+  <div>{{ ck.problem.fix }}</div>
+  <div class="small">Meanwhile the WhatsApp buttons in every module open each person's own WhatsApp with a ready message, so the team can keep working.</div></div>{% endif %}
+{% if shown_token %}<p class="flash ok small">Webhook verify token (copy it into Meta now; it won't be shown again): <span class="mono copy">{{ shown_token }}</span></p>{% endif %}
+
+<div class="card" id="steps"><div class="card-h"><h2>Set-up steps</h2>{% if ck.all_ok %}<span class="badge ok">All done</span>{% elif ck.next %}<span class="small muted">Next: {{ ck.next.title }}</span>{% endif %}</div>
+<ol class="wa-steps">
+  {% for s in ck.steps %}{% set st = s.state %}
+  <li class="wa-step {{ st }}{{ ' current' if ck.next and ck.next.key == s.key }}"><div class="wa-step-h"><span class="wa-step-ico">{{ '✅' if s.ok else '🔴' if st == 'bad' else '⬜' }}</span><strong>{{ s.title }}</strong></div>
+    <div class="small {{ 'unknown' if st == 'bad' else 'muted' }}">{{ s.detail }}</div>
+
+    {% if s.key == 'token' %}
+    <form method="post" class="wa-step-form">{{ csrf() }}<input type="hidden" name="action" value="wa_discover">
+      <div class="field full"><label for="wa-token">Access token {% if 'WHATSAPP_ACCESS_TOKEN' in from_server %}<span class="badge grey">set on the server</span>{% elif saved.get('WHATSAPP_ACCESS_TOKEN') %}<span class="badge ok">saved</span>{% endif %}</label>
+        <input id="wa-token" name="WHATSAPP_ACCESS_TOKEN" type="password" autocomplete="new-password" placeholder="{{ 'Saved — paste only to replace it' if saved.get('WHATSAPP_ACCESS_TOKEN') else 'Paste the token from Meta' }}"></div>
+      <button class="btn primary">🔎 Save &amp; find my numbers</button>
+      <span class="small muted">TeamOS asks Meta which WhatsApp account and numbers this token can use, and fills in the IDs.</span></form>
+    {% if discovered %}<div class="table-wrap"><table class="small"><tr><th>WhatsApp account</th><th>Number</th><th>Ready for the API?</th><th></th></tr>
+      {% for a in discovered %}{% for n in a.numbers %}<tr><td>{{ a.name or a.id }}</td><td>{{ n.number }}<div class="muted">{{ n.name or '' }}</div></td>
+        <td>{% if n.platform == 'CLOUD_API' %}<span class="badge ok">yes</span>{% else %}<span class="badge warn">{{ (n.platform or 'not registered')|lower|replace('_',' ') }}</span>{% endif %}</td>
+        <td>{% if saved.get('WHATSAPP_PHONE_NUMBER_ID') == n.id %}<span class="badge ok">company number</span>{% else %}<form method="post">{{ csrf() }}<input type="hidden" name="action" value="wa_pick"><input type="hidden" name="waba" value="{{ a.id }}"><input type="hidden" name="pid" value="{{ n.id }}"><button class="btn sm">Use this</button></form>{% endif %}</td></tr>{% endfor %}{% endfor %}</table></div>{% endif %}
+    <details class="disclose small"><summary>How to make a permanent token (2 minutes)</summary><ol>
+      <li>Open <strong>business.facebook.com</strong> → ⚙️ Settings → Users → <strong>System users</strong> → <strong>TeamOS</strong> (create an Admin system user if there is none).</li>
+      <li><strong>Assign assets</strong>: the app <em>SalonshastraOS</em> and the WhatsApp account — both with <em>Full control</em>.</li>
+      <li><strong>Generate new token</strong> → app SalonshastraOS → expiry <strong>Never</strong> → tick <em>whatsapp_business_messaging</em> and <em>whatsapp_business_management</em> → Generate.</li>
+      <li>Copy it and paste it above. Never send a token in a chat or email.</li></ol></details>
+
+    {% elif s.key == 'check' %}
+    <form method="post" class="wa-step-form">{{ csrf() }}<input type="hidden" name="action" value="wa_connect"><button class="btn {{ 'primary' if ck.next and ck.next.key == 'check' }}">🔗 Check connection</button>
+      <span class="small muted">Checks the token, the company number, team members' API numbers, and tells Meta to send customer messages to TeamOS.</span></form>
+
+    {% elif s.key == 'webhook' %}
+    <div class="wa-step-form small">
+      <div>In <strong>developers.facebook.com</strong> → SalonshastraOS → WhatsApp → <strong>Configuration</strong> → Webhook → Edit:</div>
+      <div>Callback URL <code class="copy">{{ webhook_url }}</code></div>
+      <div>Verify token: {% if 'WHATSAPP_VERIFY_TOKEN' in from_server %}set on the server{% else %}<button class="btn sm" form="gen-verify">Make a new verify token</button> (shown once to copy){% endif %}</div>
+      <div>Then <strong>Verify and save</strong>, and under <em>Webhook fields</em> turn on <strong>messages</strong>.</div>
+      {% if 'WHATSAPP_APP_SECRET' not in from_server %}<form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="settings"><input type="hidden" name="connector" value="steps">
+        <label for="wa-secret">App secret {% if saved.get('WHATSAPP_APP_SECRET') %}<span class="badge ok">saved</span>{% endif %}</label>
+        <input id="wa-secret" name="WHATSAPP_APP_SECRET" type="password" autocomplete="new-password" placeholder="{{ 'Saved — paste only to replace' if saved.get('WHATSAPP_APP_SECRET') else 'App settings → Basic → App secret' }}"><button class="btn sm">Save</button></form>{% endif %}
+    </div>
+
+    {% elif s.key == 'send' %}
+    <form method="post" class="wa-step-form inline">{{ csrf() }}<input type="hidden" name="action" value="test_whatsapp">
+      <input name="to" placeholder="Your mobile" inputmode="tel" aria-label="Test number"><button class="btn sm">Send me a test</button>
+      <span class="small muted">Goes to your own phone only.</span></form>
+
+    {% elif s.key == 'live' %}
+    {% if ck.wa.live %}
+      <form method="post" class="wa-step-form" data-confirm="Switch WhatsApp back to test-only? Customers stop receiving messages.">{{ csrf() }}<input type="hidden" name="action" value="test_only"><button class="btn sm danger">Switch back to test-only</button></form>
+    {% else %}
+      <form method="post" class="wa-step-form inline">{{ csrf() }}<input type="hidden" name="action" value="go_live">
+        <input id="golive" name="confirm" autocomplete="off" placeholder="Type GO LIVE" aria-label="Type GO LIVE to confirm">
+        <button class="btn primary" {{ 'disabled' if ck.wa.missing }}>Switch to live</button>{% if ck.wa.missing %}<span class="small muted">Still needed: {{ ck.wa.missing|join(', ')|replace('WHATSAPP_', '')|replace('_', ' ')|lower }}.</span>{% endif %}</form>
+    {% endif %}
+    {% endif %}
+  </li>{% endfor %}
+</ol></div>
 
 <div class="split">
-  <div class="card" id="live">
-    <div class="card-h"><h2>Status</h2></div>
-    <p class="small"><strong>{{ wa.label }}.</strong> {{ wa.note }}</p>
-    {% if shown_token %}<p class="flash ok small">Webhook verify token (copy it into Meta now; it won't be shown again): <span class="mono">{{ shown_token }}</span></p>{% endif %}
-    {% if wa.live %}
-      <p class="small">Real customers receive messages: after-call and stage messages, reminders, reply flows and bulk.</p>
-      <form method="post" data-confirm="Switch WhatsApp back to test-only? Customers stop receiving messages.">{{ csrf() }}<input type="hidden" name="action" value="test_only"><button class="btn danger">Switch back to test-only</button></form>
-    {% else %}
-      {% if wa.missing %}<p class="small muted">Still needed: {{ wa.missing|join(', ') }}.</p>{% endif %}
-      <form method="post">{{ csrf() }}<input type="hidden" name="action" value="go_live">
-        <div class="field"><label for="golive">Type GO LIVE to confirm real customers will receive messages</label><input id="golive" name="confirm" autocomplete="off"></div>
-        <button class="btn primary" {{ 'disabled' if wa.missing }}>Switch WhatsApp to live</button></form>
-    {% endif %}
-    <div class="inline wa-actions">
-      <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="wa_connect"><button class="btn sm primary" title="Makes sure Meta sends this account's customer messages to TeamOS, and refreshes the standing">🔗 Connect &amp; check with Meta</button></form>
-      <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="test_whatsapp">
-        <input name="to" placeholder="Your mobile" inputmode="tel" aria-label="Test number"><button class="btn sm">Send me a test</button></form>
-    </div>
+  <div class="card" id="numbers"><div class="card-h"><h2>Team WhatsApp numbers</h2></div>
+    <p class="small">Most team members use the <strong>WhatsApp Business app on their phone</strong>: fill in only their number. It goes into automatic messages (“call or WhatsApp me on …”), and the WhatsApp buttons open their own app with a ready message. Fill the <em>Meta phone number ID</em> only when that number has been moved onto the company's WhatsApp API (it then can't be used in the phone app).</p>
+    <div class="table-wrap"><table class="small">
+      <tr><th>Team member</th><th>Number · Meta ID (rarely needed)</th></tr>
+      {% for u in team_status %}<tr><td>{{ u.full_name }}<div class="muted">{{ u.role|replace('_',' ') }}</div>
+          <span class="badge {{ 'ok' if u.state == 'ok' else 'bad' if u.state == 'bad' else 'warn' if u.state == 'warn' else 'grey' }}">{{ {'api': 'company API number', 'phone': 'own WhatsApp app', 'none': 'no number'}[u.mode] }}</span></td>
+        <td><form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="team_number"><input type="hidden" name="user_id" value="{{ u.id }}">
+          <input name="wa_number" value="{{ (u.wa_number or '')[-10:] }}" placeholder="98xxxxxxxx" inputmode="tel" aria-label="WhatsApp number for {{ u.full_name }}">
+          <input name="number_id" value="{{ u.wa_phone_number_id or '' }}" placeholder="leave empty" inputmode="numeric" aria-label="Meta phone number ID for {{ u.full_name }}">
+          <button class="btn sm">Save</button></form>
+          <div class="{{ 'unknown' if u.state == 'bad' else 'muted' }}">{{ u.say }}</div></td></tr>{% endfor %}
+    </table></div>
   </div>
-  <div>{% include "inbox/_standing.html" %}</div>
+  <div>{% include "inbox/_standing.html" %}
+    <div class="card small"><strong>Automatic messages</strong> (after calls, on stage changes, reminders, form links, auto-replies) can be paused one by one in <a href="{{ url_for('workflow.automations') }}#wa">Automations</a>.</div>
+  </div>
 </div>
 
-<div class="card small"><strong>Automatic messages</strong> (after calls, on stage changes, reminders, form links, auto-replies) can be paused one by one in <a href="{{ url_for('workflow.automations') }}#wa">Automations</a>.</div>
+<details class="card disclose" id="connection"><summary><strong>All connection settings (advanced)</strong> — only if “Find my numbers” can't fill them</summary>
+  {% for c in CONNECTORS if c.key == 'whatsapp' %}<p class="small">{{ c.what }}</p>{{ settings_form(c) }}{% endfor %}
+</details>
 
-<div class="card" id="connection">
-  <div class="card-h"><h2>Connection settings</h2><span class="small muted">The company WhatsApp API number</span></div>
-  {% for c in CONNECTORS if c.key == 'whatsapp' %}
-  <p class="small">{{ c.what }}</p>
-  {{ settings_form(c) }}
-  {% endfor %}
-  <details class="disclose"><summary><strong>How to connect (6 steps)</strong></summary>
-    <ol class="small">
-      <li>Use Salon Shastra's own verified Meta Business account (never a personal one).</li>
-      <li>In WhatsApp Manager add the company number (and any team member's number — see below).</li>
-      <li>Create a system-user token and fill in the settings above.</li>
-      <li>In the Meta app, set the webhook to <code class="copy">{{ webhook_url }}</code> with the verify token, and subscribe to <em>messages</em>.</li>
-      <li>Press <em>Submit all to Meta</em> in Message wording; approvals come in minutes to a day.</li>
-      <li>Send a test to your own phone, then switch on live.</li>
-    </ol></details>
-</div>
-
-<div class="card" id="numbers"><div class="card-h"><h2>Team WhatsApp numbers</h2><span class="small muted">Each person's direct number is written into automatic messages so prospects know who to call</span></div>
-  <p class="small">Fill in each person's <strong>WhatsApp number</strong> — it goes into every automatic message as "call or WhatsApp me on …". The <em>Meta phone number ID</em> is only needed if their own number is also added to the company's WhatsApp API account (most teams leave it empty: automatic messages then go from the company number).</p>
-  <div class="table-wrap"><table class="small">
-    <tr><th>Team member</th><th>WhatsApp number · Meta phone number ID (optional)</th></tr>
-    {% for u in team %}<tr><td>{{ u.full_name }}<div class="muted">{{ u.role|replace('_',' ') }}</div></td>
-      <td><form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="team_number"><input type="hidden" name="user_id" value="{{ u.id }}">
-        <input name="wa_number" value="{{ (u.wa_number or '')[-10:] }}" placeholder="98xxxxxxxx" inputmode="tel" aria-label="WhatsApp number for {{ u.full_name }}">
-        <input name="number_id" value="{{ u.wa_phone_number_id or '' }}" placeholder="optional" inputmode="numeric" aria-label="Meta phone number ID for {{ u.full_name }}">
-        <button class="btn sm">Save</button>{% if u.wa_phone_number_id %} <span class="badge ok">own API number</span>{% elif u.wa_number %} <span class="badge ok">number in messages</span>{% else %} <span class="badge warn">missing — company number used</span>{% endif %}</form></td></tr>{% endfor %}
-  </table></div>
-</div>
-
-<div class="card" id="events"><div class="card-h"><h2>Message log from Meta (webhook events)</h2>{% if failed %}<form method="post">{{ csrf() }}<input type="hidden" name="action" value="retry"><button class="btn sm">Retry {{ failed }} failed</button></form>{% endif %}</div>
-  <p class="small muted">Incoming messages, taps and delivery updates exactly as Meta sent them. Each is stored once; failures stay here with their error until processed.</p>
+<details class="card disclose" id="events"><summary><strong>Message log from Meta</strong> (webhook events){% if failed %} — <span class="unknown">{{ failed }} failed</span>{% endif %}</summary>
+  {% if failed %}<form method="post">{{ csrf() }}<input type="hidden" name="action" value="retry"><button class="btn sm">Retry {{ failed }} failed</button></form>{% endif %}
+  <p class="small muted">Incoming messages, taps and delivery updates exactly as Meta sent them.</p>
   <div class="table-wrap"><table class="small">{% for e in events %}<tr><td class="mono">{{ e.event_id[:24] }}</td><td>{{ e.kind }}</td><td><span class="badge {{ 'ok' if e.status == 'processed' else 'bad' if e.status == 'failed' else 'grey' }}">{{ e.status }}</span>{% if e.error %}<div class="unknown">{{ e.error }}</div>{% endif %}</td><td>{{ e.received_at|rel }}</td></tr>{% else %}<tr><td class="empty">No events received.</td></tr>{% endfor %}</table></div>
-</div>
+</details>
 {% endblock %}
