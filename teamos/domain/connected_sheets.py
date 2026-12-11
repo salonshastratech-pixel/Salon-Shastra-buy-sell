@@ -174,9 +174,43 @@ def check(db, sheet: dict, actor: dict | None = None, fetcher=None) -> str:
     return result
 
 
+LOCK = "sheet_watch_lock"
+
+
+def _lock(db) -> bool:
+    """One sheet check at a time across every app worker and machine (a lock row in the database; a lock older
+    than 2 hours is from a worker that stopped and is taken over)."""
+    from datetime import timedelta
+
+    from ..timeutil import now_utc, to_iso
+    now, stale = now_iso(), to_iso(now_utc() - timedelta(hours=2))
+    with db:
+        if db.execute("UPDATE automation_settings SET updated_at = ?, note = 'running' WHERE key = ? AND "
+                      "(note IS NULL OR note <> 'running' OR updated_at < ?)", (now, LOCK, stale)).rowcount:
+            return True
+        if db.scalar("SELECT 1 FROM automation_settings WHERE key = ?", (LOCK,)):
+            return False
+    try:
+        with db:
+            db.insert("automation_settings", {"key": LOCK, "enabled": 1, "note": "running", "updated_at": now})
+        return True
+    except Exception:  # noqa: BLE001 — another worker inserted it a moment earlier
+        return False
+
+
+def _unlock(db) -> None:
+    with db:
+        db.execute("UPDATE automation_settings SET note = 'idle', updated_at = ? WHERE key = ?", (now_iso(), LOCK))
+
+
 def check_all(db, fetcher=None) -> str:
-    out = [f"{s['name']}: {check(db, s, fetcher=fetcher)}"
-           for s in db.all("SELECT * FROM connected_sheets WHERE active = 1 ORDER BY id")]
+    if not _lock(db):
+        return "a check is already running"
+    try:
+        out = [f"{s['name']}: {check(db, s, fetcher=fetcher)}"
+               for s in db.all("SELECT * FROM connected_sheets WHERE active = 1 ORDER BY id")]
+    finally:
+        _unlock(db)
     return "; ".join(out) or "no connected sheets"
 
 

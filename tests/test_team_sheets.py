@@ -108,3 +108,21 @@ def test_remarks_typed_later_reach_the_record_on_the_next_check(app, db, monkeyp
     bodies = " ".join(r["body"] or "" for r in db.all(
         "SELECT body FROM activities WHERE entity_type = 'opportunity' AND entity_id = ?", (opp,)))
     assert "visited the salon, wants a proposal" in bodies
+
+
+def test_two_checks_at_once_never_make_the_same_person_twice(app, db, monkeypatch):
+    admin = user(db, "admin@t.test")
+    book = _book({"Struggling Salons - SHAHEEN": _team_tab()})
+    with app.test_request_context():
+        a = SS.create_import(db, admin, "New Salon Enquiry.xlsx", book)
+        b = SS.create_import(db, admin, "New Salon Enquiry.xlsx", book)      # planned before either was saved
+        SS.commit(db, admin, a)
+        SS.commit(db, admin, b)
+    assert db.scalar("SELECT COUNT(*) FROM opportunities o JOIN contacts c ON c.id = o.contact_id "
+                     "WHERE c.phone_normalized = '+919300880001'") == 1
+    assert db.scalar("SELECT COUNT(*) FROM opportunities") == 4
+    # and only one worker checks the sheets at a time
+    assert CS._lock(db) and not CS._lock(db)
+    assert CS.check_all(db) == "a check is already running"
+    CS._unlock(db)
+    assert CS._lock(db)

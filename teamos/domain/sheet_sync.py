@@ -793,6 +793,13 @@ def commit(db, actor, import_id: int, live: bool = False) -> dict:
             counts["skipped" if r["action"] == "skip" else "merged"] += 1
             db.update("sheet_import_rows", r["id"], {"outcome": "skipped" if r["action"] == "skip" else "merged"})
             continue
+        if r["action"] == "create" and r["phone"]:
+            # someone else (another check, another person's import) may have added them since the plan was made
+            ex = db.scalar("SELECT o.id FROM opportunities o JOIN contacts c ON c.id = o.contact_id WHERE "
+                           "(c.phone_normalized = ? OR c.alt_phone_normalized = ?) AND o.kind = ? ORDER BY o.id LIMIT 1",
+                           (r["phone"], r["phone"], r["kind"]))
+            if ex:
+                r = {**dict(r), "action": "update", "opportunity_id": ex}
         d = json.loads(r["data"])
         u, canon = d["understood"], d["canon"]
         notes = json.loads(r["notes"] or "[]") + u["facts"]
