@@ -28,3 +28,15 @@ def test_full_rematch_is_queued_at_most_once_per_two_hours(app, db):
     with app.app_context():
         jobs.run_once(db)
     assert db.scalar("SELECT status FROM jobs WHERE kind = 'match_refresh'") == "done"
+
+
+def test_rematch_is_skipped_when_nothing_changed(app):
+    from teamos.db import Database
+    from teamos.domain import matching
+    with app.app_context():
+        db = Database(app.test_db_url)
+        first = matching.refresh_if_changed(db)
+        assert not first.get("skipped")
+        assert matching.refresh_if_changed(db).get("skipped") == "nothing changed"
+        db.execute("UPDATE automation_settings SET note = 'old' WHERE key = ?", (matching.SIGNATURE_KEY,))
+        assert not matching.refresh_if_changed(db).get("skipped")

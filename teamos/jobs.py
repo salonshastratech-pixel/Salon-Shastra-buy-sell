@@ -208,16 +208,23 @@ def sla_sweep(db, payload) -> str:
     now = now_iso()
     alerted = escalated = 0
     leads = db.all("SELECT id FROM users WHERE is_active = 1 AND role IN ('team_lead', 'super_admin')")
-    overdue = db.all("SELECT t.*, u.full_name AS assignee_name FROM tasks t JOIN users u ON u.id = t.assignee_id "
-                     "WHERE t.status = 'open' AND t.due_at IS NOT NULL AND t.due_at < ?", (now,))
+    limit = to_iso(now_utc() - timedelta(hours=ESCALATE_AFTER_HOURS))
+    # only the tasks that still need an alert or an escalation (one query, not one per overdue task)
+    overdue = db.all(
+        "SELECT t.*, u.full_name AS assignee_name, "
+        "EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = t.id AND e.event = 'overdue_alerted') AS was_alerted, "
+        "EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = t.id AND e.event = 'escalated') AS was_escalated "
+        "FROM tasks t JOIN users u ON u.id = t.assignee_id WHERE t.status = 'open' AND t.due_at IS NOT NULL AND "
+        "t.due_at < ? AND (NOT EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = t.id AND e.event = "
+        "'overdue_alerted') OR (t.due_at < ? AND NOT EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = t.id "
+        "AND e.event = 'escalated')))", (now, limit))
     link = lambda t: f"/tasks/{t['id']}"  # noqa: E731
     for t in overdue:
-        events = {e["event"] for e in db.all("SELECT event FROM task_events WHERE task_id = ?", (t["id"],))}
+        events = {e for e, done in (("overdue_alerted", t["was_alerted"]), ("escalated", t["was_escalated"])) if done}
         if "overdue_alerted" not in events:
             T.notify(db, t["assignee_id"], "overdue", f"Overdue: {t['title']}", link(t))
             db.insert("task_events", {"task_id": t["id"], "event": "overdue_alerted", "at": now})
             alerted += 1
-        limit = to_iso(now_utc() - timedelta(hours=ESCALATE_AFTER_HOURS))
         if t["due_at"] < limit and "escalated" not in events:
             for lead in leads:
                 if lead["id"] != t["assignee_id"]:
@@ -260,9 +267,12 @@ def match_refresh(db, payload) -> str:
     from . import background
     from .domain import matching
     if has_app_context() and not current_app.config.get("TESTING"):
-        started = background.run(current_app._get_current_object(), "match_refresh", lambda bdb: matching.refresh(bdb))
+        started = background.run(current_app._get_current_object(), "match_refresh",
+                                 lambda bdb: matching.refresh_if_changed(bdb))
         return "re-matching in the background" if started else "re-matching is already running"
-    st = matching.refresh(db)
+    st = matching.refresh_if_changed(db)
+    if st.get("skipped"):
+        return "nothing changed since the last re-match"
     return f"evaluated {st['evaluated']} ({st['new']} new), unchanged {st['unchanged']}"
 
 

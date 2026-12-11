@@ -124,3 +124,19 @@ def test_failed_message_shows_the_reason(app, db, login):
     conv = db.scalar("SELECT id FROM conversations WHERE phone = '+919300880001'")
     page = login("admin@t.test").get(f"/inbox/{conv}").data.decode()
     assert "Meta has blocked this app&#39;s API access" in page or "Meta has blocked this app's API access" in page
+
+
+def test_files_key_with_invisible_characters_still_works():
+    from cryptography.fernet import Fernet
+    from flask import Flask
+    from teamos import files
+    k = Fernet.generate_key().decode()
+    for v in ("\u200b" + k + "\u200b", "\ufeff" + k + "\u00a0", "\u201c" + k + "\u201d"):
+        app = Flask("t")
+        app.config["FILES_KEY"] = v
+        with app.app_context():
+            assert files.key_problem() is None and files.uploads_enabled()
+    app = Flask("t")
+    app.config["FILES_KEY"] = k[:5] + "\u2013" + k[6:]
+    with app.app_context():
+        assert "dash" in files.key_problem() and k not in files.key_problem()

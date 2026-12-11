@@ -777,6 +777,49 @@ def refresh(db, buyer_id: int | None = None, seller_id: int | None = None, force
     return stats
 
 
+SIGNATURE_KEY = "match_inputs_signature"
+
+
+def inputs_signature(db) -> str:
+    """One hash of everything a full re-match reads (records, criteria, listings, consents, finances, weights, due
+    revisits) taken in a few queries. Same hash as the last full pass = nothing to re-match."""
+    import hashlib
+    h = hashlib.sha256(RULES_VERSION.encode())
+
+    def feed(rows):
+        for r in rows:
+            h.update(json.dumps(r, sort_keys=True, default=str).encode())
+    feed(db.all("SELECT o.id, o.kind, o.status, o.contact_id, c.do_not_contact FROM opportunities o "
+                "JOIN contacts c ON c.id = o.contact_id WHERE o.kind IN ('buyer', 'seller') ORDER BY o.id"))
+    feed(db.all("SELECT * FROM buyer_mandates ORDER BY id"))
+    feed(db.all("SELECT * FROM seller_listings ORDER BY id"))
+    for t in ("field_provenance", "buyer_localities", "buyer_preferences", "seller_monthly_financials",
+              "contact_consents", "match_weight_changes"):
+        try:
+            feed([db.one(f"SELECT COUNT(*) AS n FROM {t}")])
+            feed(db.all(f"SELECT * FROM {t} ORDER BY 1 DESC LIMIT 50"))      # the newest changes
+        except Exception:  # noqa: BLE001 — a table not migrated yet
+            feed([t])
+    feed([db.scalar("SELECT COUNT(*) FROM match_candidates WHERE suppressed = 1 AND revisit_on IS NOT NULL AND "
+                    "revisit_on <= ?", (now_iso(),))])
+    return h.hexdigest()
+
+
+def refresh_if_changed(db) -> dict:
+    """The periodic full pass: skipped (in a few queries) when nothing it reads has changed since the last one."""
+    load_weights(db)
+    sig = inputs_signature(db)
+    if db.scalar("SELECT note FROM automation_settings WHERE key = ?", (SIGNATURE_KEY,)) == sig:
+        return {"evaluated": 0, "new": 0, "unchanged": 0, "skipped": "nothing changed"}
+    st = refresh(db)
+    with db:
+        if db.scalar("SELECT 1 FROM automation_settings WHERE key = ?", (SIGNATURE_KEY,)):
+            db.execute("UPDATE automation_settings SET note = ?, updated_at = ? WHERE key = ?", (sig, now_iso(), SIGNATURE_KEY))
+        else:
+            db.insert("automation_settings", {"key": SIGNATURE_KEY, "enabled": 1, "note": sig, "updated_at": now_iso()})
+    return st
+
+
 def remember_scored(db, opp_id: int, fp: str) -> None:
     db.execute("DELETE FROM match_scored WHERE opportunity_id = ?", (opp_id,))
     db.insert("match_scored", {"opportunity_id": opp_id, "fp": fp, "scored_at": now_iso()})

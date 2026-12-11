@@ -360,9 +360,14 @@ def franchise_models():
 def healthz():
     """Uptime check for monitoring. Reveals no business data."""
     from flask import jsonify
+    import time as _t
     db = get_db()
     try:
         db.scalar("SELECT 1")
+        t0 = _t.perf_counter()
+        for _ in range(3):
+            db.scalar("SELECT 1")
+        db_ms = round((_t.perf_counter() - t0) * 1000 / 3, 1)   # one round trip to the database
         version = db.scalar("SELECT max(version) FROM schema_migrations")
         dead = db.scalar("SELECT COUNT(*) FROM jobs WHERE status = 'dead'")
         stale = db.scalar("SELECT COUNT(*) FROM jobs WHERE status = 'queued' AND run_after < ?",
@@ -373,7 +378,27 @@ def healthz():
     # /internal/tick) shows as "degraded" in the body, but must never fail Render's health check — that would stop
     # every deploy, including the one that fixes it.
     return jsonify({"status": "ok" if stale == 0 else "degraded", "db": "ok", "schema": version,
-                    "jobs_dead": dead, "jobs_backlog_30m": stale}), 200
+                    "jobs_dead": dead, "jobs_backlog_30m": stale, "db_ms": db_ms, "where": _where()}), 200
+
+
+_WHERE: list = []
+
+
+def _where() -> str:
+    """The Cloudflare data centre this app machine reaches the internet from (looked up once, for speed checks)."""
+    if not _WHERE:
+        import os
+        import urllib.request
+        val = "local"
+        if os.environ.get("DATABASE_URL", "").startswith("postgres"):
+            try:
+                with urllib.request.urlopen("https://www.cloudflare.com/cdn-cgi/trace", timeout=3) as r:
+                    kv = dict(x.split("=", 1) for x in r.read().decode().splitlines() if "=" in x)
+                val = f"{kv.get('colo', '?')} ({kv.get('loc', '?')})"
+            except Exception:  # noqa: BLE001
+                val = "unknown"
+        _WHERE.append(val)
+    return _WHERE[0]
 
 
 @bp.route("/me/digest", methods=["POST"])

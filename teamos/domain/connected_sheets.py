@@ -178,12 +178,12 @@ LOCK = "sheet_watch_lock"
 
 
 def _lock(db) -> bool:
-    """One sheet check at a time across every app worker and machine (a lock row in the database; a lock older
-    than 2 hours is from a worker that stopped and is taken over)."""
+    """One sheet check at a time across every app worker and machine (a lock row in the database). The running check
+    refreshes it as it goes; one not refreshed for 20 minutes is from a worker that stopped (e.g. a restart)."""
     from datetime import timedelta
 
     from ..timeutil import now_utc, to_iso
-    now, stale = now_iso(), to_iso(now_utc() - timedelta(hours=2))
+    now, stale = now_iso(), to_iso(now_utc() - timedelta(minutes=20))
     with db:
         if db.execute("UPDATE automation_settings SET updated_at = ?, note = 'running' WHERE key = ? AND "
                       "(note IS NULL OR note <> 'running' OR updated_at < ?)", (now, LOCK, stale)).rowcount:
@@ -196,6 +196,11 @@ def _lock(db) -> bool:
         return True
     except Exception:  # noqa: BLE001 — another worker inserted it a moment earlier
         return False
+
+
+def heartbeat(db) -> None:
+    """Called while a long check works: keeps its lock fresh."""
+    db.execute("UPDATE automation_settings SET updated_at = ? WHERE key = ? AND note = 'running'", (now_iso(), LOCK))
 
 
 def _unlock(db) -> None:

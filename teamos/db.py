@@ -151,6 +151,38 @@ class Database:
             return row.get("id") if row else None
         return self.execute(sql, values.values()).lastrowid
 
+    def insert_many(self, table: str, rows: list[dict], chunk: int = 200) -> list[int]:
+        """Insert many rows (all with the same columns) in a few round trips; returns their ids in order."""
+        if not rows:
+            return []
+        cols = list(rows[0].keys())
+        if self.dialect != "postgres":
+            return [self.insert(table, r) for r in rows]
+        ids: list[int] = []
+        one = "(" + ", ".join("?" for _ in cols) + ")"
+        for i in range(0, len(rows), chunk):
+            part = rows[i:i + chunk]
+            sql = (f"INSERT INTO {table} ({', '.join(cols)}) VALUES " + ", ".join(one for _ in part)
+                   + " RETURNING *")
+            got = self.execute(sql, [r[c] for r in part for c in cols]).fetchall()
+            ids += [dict(g).get("id") for g in got]
+        return ids
+
+    def update_many(self, table: str, column: str, pairs: list[tuple[int, Any]], cast: str = "text",
+                    chunk: int = 500) -> None:
+        """SET column = value for many (id, value) pairs in a few round trips."""
+        if not pairs:
+            return
+        if self.dialect != "postgres":
+            for rid, val in pairs:
+                self.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (val, rid))
+            return
+        for i in range(0, len(pairs), chunk):
+            part = pairs[i:i + chunk]
+            vals = ", ".join(f"(?::bigint, ?::{cast})" for _ in part)
+            self.execute(f"UPDATE {table} AS t SET {column} = v.val FROM (VALUES {vals}) AS v(id, val) "
+                         "WHERE t.id = v.id", [x for pr in part for x in pr])
+
     def update(self, table: str, row_id: int, values: dict) -> None:
         if not values:
             return

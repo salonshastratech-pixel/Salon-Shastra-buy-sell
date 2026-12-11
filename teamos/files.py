@@ -33,10 +33,14 @@ def _clean_key() -> str:
     key = current_app.config.get("FILES_KEY") or os.environ.get("FILES_KEY")
     if isinstance(key, bytes):
         key = key.decode()
-    # a key pasted into a dashboard often picks up spaces, a line break or quote marks around it
-    key = (key or "").strip().strip("\"'").strip()
+    # a key pasted into a dashboard often picks up spaces, a line break, quote marks, or invisible characters
+    # (zero-width space, byte-order mark, non-breaking space) that a browser copies along with it
+    import unicodedata
+    key = "".join(ch for ch in (key or "") if unicodedata.category(ch) not in ("Cf", "Zs", "Zl", "Zp", "Cc")
+                  or ch in " \t\r\n")
+    key = key.strip().strip("\"'\u201c\u201d\u2018\u2019").strip()
     if key.upper().startswith("FILES_KEY="):
-        key = key.split("=", 1)[1].strip().strip("\"'").strip()
+        key = key.split("=", 1)[1].strip().strip("\"'\u201c\u201d\u2018\u2019").strip()
     return key
 
 
@@ -67,8 +71,16 @@ def key_problem() -> str | None:
     if "•" in key or "*" in key:
         bits.append("it contains hidden-value dots or stars — the masked value was copied instead of the real one "
                     "(click the eye icon in Render first)")
-    elif re.search(r"[^A-Za-z0-9_\-=\s]", key):
-        bits.append("it contains characters a key never has")
+    else:
+        odd = [(i + 1, ch) for i, ch in enumerate(key) if not re.match(r"[A-Za-z0-9_\-=+/\s]", ch)]
+        if odd:
+            import unicodedata
+            kinds = sorted({("a curly quote" if ch in "\u201c\u201d\u2018\u2019" else
+                             "a dash that is not a plain hyphen" if unicodedata.category(ch) == "Pd" else
+                             "a non-English letter or symbol (" + unicodedata.name(ch, "unknown").title() + ")")
+                            for _, ch in odd})
+            bits.append(f"it contains {', '.join(kinds)} at position {', '.join(str(i) for i, _ in odd[:3])} — "
+                        "type or paste the key again from Render (a plain text editor such as Notepad helps)")
     return "; ".join(bits) or "it is not a valid key"
 
 

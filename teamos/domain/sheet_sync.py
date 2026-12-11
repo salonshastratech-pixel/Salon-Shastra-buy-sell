@@ -591,6 +591,28 @@ def _richness(r) -> int:
 NEGATIVE = ("Looking for a job",)
 
 
+def _known_people(db, phones: set[str]) -> dict:
+    """Everyone in the sheet who is already in TeamOS, looked up in a few queries (not two per person):
+    contacts[phone] = the first contact with that number; opps[(phone, kind)] = the newest record of that side."""
+    contacts, opps = {}, {}
+    phones = sorted(p for p in phones if p)
+    for i in range(0, len(phones), 400):
+        part = phones[i:i + 400]
+        marks = ",".join("?" * len(part))
+        for c in db.all(f"SELECT * FROM contacts WHERE phone_normalized IN ({marks}) OR alt_phone_normalized IN ({marks}) "
+                        "ORDER BY id", part + part):
+            for ph in (c["phone_normalized"], c["alt_phone_normalized"]):
+                if ph in part:
+                    contacts.setdefault(ph, c)
+        for o in db.all(f"SELECT o.id, o.ref_code, o.kind, c.phone_normalized AS p1, c.alt_phone_normalized AS p2 "
+                        f"FROM opportunities o JOIN contacts c ON c.id = o.contact_id WHERE c.phone_normalized IN ({marks}) "
+                        f"OR c.alt_phone_normalized IN ({marks}) ORDER BY o.id DESC", part + part):
+            for ph in (o["p1"], o["p2"]):
+                if ph in part:
+                    opps.setdefault((ph, o["kind"]), o)
+    return {"contacts": contacts, "opps": opps}
+
+
 def _merge_and_sync(db, rows: list[dict]) -> None:
     # A clear "not interested" / "wrong number" / job-seeker verdict on one row applies to the same person elsewhere
     verdict = {}
@@ -608,6 +630,7 @@ def _merge_and_sync(db, rows: list[dict]) -> None:
     for r in rows:
         if r["action"] != "skip":
             groups.setdefault((r["phone"], r["kind"]), []).append(r)
+    known = _known_people(db, {ph for ph, _k in groups if ph})
     for (phone, kind), grp in groups.items():
         grp.sort(key=_richness, reverse=True)
         primary = grp[0]
@@ -623,14 +646,11 @@ def _merge_and_sync(db, rows: list[dict]) -> None:
             primary["notes"] += [n for n in other["notes"] if n not in primary["notes"]]
             primary["is_form"] = primary["is_form"] or other["is_form"]
         # already in TeamOS?
-        c = db.one("SELECT * FROM contacts WHERE phone_normalized = ? OR alt_phone_normalized = ? ORDER BY id LIMIT 1",
-                   (phone, phone))
+        c = known["contacts"].get(phone)
         if c:
             primary["contact_id"] = c["id"]
             # a record of this side under ANY contact with this number (older imports may have made two contacts)
-            opp = db.one("SELECT o.id, o.ref_code FROM opportunities o JOIN contacts c ON c.id = o.contact_id WHERE "
-                         "(c.phone_normalized = ? OR c.alt_phone_normalized = ?) AND o.kind = ? ORDER BY o.id DESC LIMIT 1",
-                         (phone, phone, kind))
+            opp = known["opps"].get((phone, kind))
             if opp:
                 primary["action"], primary["opportunity_id"] = "update", opp["id"]
                 primary["reason"] = f"Already in TeamOS as {opp['ref_code']} — empty fields will be filled, nothing overwritten"
@@ -656,19 +676,17 @@ def create_import_many(db, actor, filename: str, files: list[tuple[str, bytes]])
         iid = db.insert("sheet_imports", {"filename": filename[:200], "file_sha256": SI.file_sha(data),
                                           "status": "preview", "tabs": json.dumps(p["tabs"]), "created_by": actor["id"],
                                           "created_at": now})
-        ids = {}
-        for r in p["rows"]:
-            rid = db.insert("sheet_import_rows", {
-                "import_id": iid, "tab": r["tab"][:100], "row_no": r["row_no"], "raw": json.dumps(r["raw"])[:20000],
-                "kind": r["kind"], "phone": r["phone"],
-                "data": json.dumps({"canon": r["canon"], "understood": r["understood"], "is_form": r["is_form"],
-                                    "flavour": r["flavour"], "book": r["book"]}),
-                "notes": json.dumps(r["notes"]), "action": r["action"], "reason": r["reason"],
-                "contact_id": r.get("contact_id"), "opportunity_id": r.get("opportunity_id")})
-            ids[id(r)] = rid
-        for r in p["rows"]:
-            if r.get("merged_into") is not None:
-                db.update("sheet_import_rows", ids[id(r)], {"merged_into": ids[id(r["merged_into"])]})
+        new_ids = db.insert_many("sheet_import_rows", [{
+            "import_id": iid, "tab": r["tab"][:100], "row_no": r["row_no"], "raw": json.dumps(r["raw"])[:20000],
+            "kind": r["kind"], "phone": r["phone"],
+            "data": json.dumps({"canon": r["canon"], "understood": r["understood"], "is_form": r["is_form"],
+                                "flavour": r["flavour"], "book": r["book"]}),
+            "notes": json.dumps(r["notes"]), "action": r["action"], "reason": r["reason"],
+            "contact_id": r.get("contact_id"), "opportunity_id": r.get("opportunity_id")} for r in p["rows"]])
+        ids = {id(r): rid for r, rid in zip(p["rows"], new_ids)}
+        db.update_many("sheet_import_rows", "merged_into",
+                       [(ids[id(r)], ids[id(r["merged_into"])]) for r in p["rows"] if r.get("merged_into") is not None],
+                       cast="bigint")
         audit.record(db, actor["id"], "import.sheet_upload", "sheet_import", iid,
                      {"filename": filename, "rows": len(p["rows"]), "tabs": len(p["tabs"])})
     return iid
@@ -781,7 +799,16 @@ def commit(db, actor, import_id: int, live: bool = False) -> dict:
     to_understand = []
     load, due = {}, (to_iso(now_utc() + timedelta(minutes=10)) if live else _next_morning())
     src_tag = f"sheet:{import_id}"
-    for r in db.all("SELECT * FROM sheet_import_rows WHERE import_id = ? ORDER BY id", (import_id,)):
+    from .connected_sheets import heartbeat
+    all_rows = db.all("SELECT * FROM sheet_import_rows WHERE import_id = ? ORDER BY id", (import_id,))
+    fps = _row_fingerprints(db, [r["opportunity_id"] for r in all_rows if r["opportunity_id"]], src)
+    quiet: list[tuple[int, str]] = []          # outcomes saved together at the end (skip / merged / unchanged)
+    import time as _time
+    beat = 0.0
+    for r in all_rows:
+        if _time.monotonic() - beat > 60:
+            heartbeat(db)          # a long save keeps the sheet-check lock fresh (once a minute)
+            beat = _time.monotonic()
         if r["outcome"] in ("created", "updated"):  # resumed after an interruption: already saved
             counts[f"created_{r['kind']}" if r["outcome"] == "created" else "updated"] += 1
             if r["outcome"] == "created" and r["opportunity_id"]:
@@ -791,7 +818,7 @@ def commit(db, actor, import_id: int, live: bool = False) -> dict:
             continue
         if r["action"] in ("skip", "merged"):
             counts["skipped" if r["action"] == "skip" else "merged"] += 1
-            db.update("sheet_import_rows", r["id"], {"outcome": "skipped" if r["action"] == "skip" else "merged"})
+            quiet.append((r["id"], "skipped" if r["action"] == "skip" else "merged"))
             continue
         if r["action"] == "create" and r["phone"]:
             # someone else (another check, another person's import) may have added them since the plan was made
@@ -804,6 +831,10 @@ def commit(db, actor, import_id: int, live: bool = False) -> dict:
         u, canon = d["understood"], d["canon"]
         notes = json.loads(r["notes"] or "[]") + u["facts"]
         src_note = f"{d['book']} › {r['tab']}" + (f" · {canon['source_campaign']}" if canon.get("source_campaign") else "")
+        if r["action"] != "create" and fps.get(r["opportunity_id"]) == _fingerprint(r["kind"], u, notes):
+            counts["unchanged"] = counts.get("unchanged", 0) + 1     # nothing new in the sheet: no transaction at all
+            quiet.append((r["id"], "updated"))
+            continue
         try:
             with db:
                 if r["action"] == "create":
@@ -820,9 +851,9 @@ def commit(db, actor, import_id: int, live: bool = False) -> dict:
                 else:
                     opp_id = r["opportunity_id"]
                     fp = _fingerprint(r["kind"], u, notes)
-                    if _state(db, opp_id, src).get("__row__") == fp:
+                    if fps.get(opp_id) == fp:
                         counts["unchanged"] = counts.get("unchanged", 0) + 1     # nothing new in the sheet
-                        db.update("sheet_import_rows", r["id"], {"outcome": "updated"})
+                        quiet.append((r["id"], "updated"))
                         continue
                     synced, conflicts = _sync_fields(db, actor, r["kind"], opp_id, u, src_tag, src)
                     if synced:
@@ -852,6 +883,8 @@ def commit(db, actor, import_id: int, live: bool = False) -> dict:
             counts["failed"] += 1
             msg = " ".join(str(v) for v in e.errors.values()) if isinstance(e, ValidationError) else str(e)
             db.update("sheet_import_rows", r["id"], {"outcome": "failed", "reason": (r["reason"] or "") + f" — {msg}"[:400]})
+    with db:
+        db.update_many("sheet_import_rows", "outcome", quiet)
     if not live:
         _schedule_first_calls(db, import_id)
     # after the first calls are planned: the team's remarks decide the next call (and what they need)
@@ -1159,6 +1192,18 @@ def _source_key(imp: dict | None) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower())[:60].strip("-") + "|"
 
 
+def _row_fingerprints(db, opp_ids: list[int], src: str = "") -> dict:
+    """Each record's last-synced row fingerprint for this sheet, in one query (unchanged rows are then skipped)."""
+    out, key = {}, src + "__row__"
+    ids = sorted(set(opp_ids))
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        for r in db.all(f"SELECT opportunity_id, value FROM sheet_field_state WHERE field_key = ? AND opportunity_id IN "
+                        f"({','.join('?' * len(part))})", [key] + part):
+            out[r["opportunity_id"]] = r["value"]
+    return out
+
+
 def _state(db, opp_id: int, src: str = "") -> dict:
     rows = db.all("SELECT field_key, value FROM sheet_field_state WHERE opportunity_id = ?", (opp_id,))
     if not src:
@@ -1168,13 +1213,17 @@ def _state(db, opp_id: int, src: str = "") -> dict:
 
 def _set_state(db, opp_id: int, values: dict, src: str = "") -> None:
     now = now_iso()
+    have = {r["field_key"]: r["value"] for r in db.all(
+        "SELECT field_key, value FROM sheet_field_state WHERE opportunity_id = ?", (opp_id,))}
+    new = []
     for k, v in ((src + k, v) for k, v in values.items()):
         v = None if v is None else str(v)
-        if db.scalar("SELECT 1 FROM sheet_field_state WHERE opportunity_id = ? AND field_key = ?", (opp_id, k)):
+        if k not in have:
+            new.append({"opportunity_id": opp_id, "field_key": k, "value": v, "updated_at": now})
+        elif have[k] != v:
             db.execute("UPDATE sheet_field_state SET value = ?, updated_at = ? WHERE opportunity_id = ? AND field_key = ?",
                        (v, now, opp_id, k))
-        else:
-            db.insert("sheet_field_state", {"opportunity_id": opp_id, "field_key": k, "value": v, "updated_at": now})
+    db.insert_many("sheet_field_state", new)
 
 
 def _sheet_values(kind: str, u: dict) -> dict:
