@@ -46,7 +46,9 @@ def schedule_periodic(db) -> None:
     bucket = n.replace(minute=(n.minute // 15) * 15, second=0)
     enqueue(db, "sla_sweep", dedupe_key="sla_sweep:" + bucket.strftime("%Y%m%d%H%M"))
     enqueue(db, "form_chase", dedupe_key="form_chase:" + n.strftime("%Y%m%d%H"))  # hourly
-    enqueue(db, "match_refresh", dedupe_key="match_refresh:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
+    # every 2 hours: a full pass reads every record (~15 min on the hosted database); a record that changes is
+    # re-matched at once when it is saved, so this pass only catches what slipped through
+    enqueue(db, "match_refresh", dedupe_key="match_refresh:" + n.strftime("%Y%m%d") + str(n.hour // 2))
     enqueue(db, "webhook_retry", dedupe_key="webhook_retry:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
     enqueue(db, "daily_digest", dedupe_key="daily_digest:" + n.strftime("%Y%m%d%H"))  # hourly; sends once/user/day
     enqueue(db, "stuck_sweep", dedupe_key="stuck_sweep:" + n.strftime("%Y%m%d"))  # daily; one alert per person
@@ -66,6 +68,10 @@ def run_once(db, limit: int = 20) -> int:
     """Run due jobs. Returns how many were processed."""
     from .domain import automations as A
     processed = 0
+    # a job left "running" by an app restart (new code deployed, machine moved) would stay that way for ever
+    stale = to_iso(now_utc() - timedelta(hours=1))
+    db.execute("UPDATE jobs SET status = 'done', last_error = 'Stopped when the app restarted', updated_at = ? "
+               "WHERE status = 'running' AND updated_at < ?", (now_iso(), stale))
     for job in db.all("SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY run_after, id LIMIT ?",
                       (now_iso(), limit)):
         if A.paused(db, job["kind"]):  # M10: an admin paused this automation (or everything)
@@ -247,8 +253,15 @@ def form_chase(db, payload) -> str:
 
 @handler("match_refresh")
 def match_refresh(db, payload) -> str:
-    """Incremental re-evaluation: only buyer/salon pairs whose inputs changed are recomputed (PRD §8.6)."""
+    """Incremental re-evaluation: only buyer/salon pairs whose inputs changed are recomputed (PRD §8.6).
+    Slow on the hosted database, so it runs on its own thread: sheet checks, alerts and WhatsApp never wait for it."""
+    from flask import current_app, has_app_context
+
+    from . import background
     from .domain import matching
+    if has_app_context() and not current_app.config.get("TESTING"):
+        started = background.run(current_app._get_current_object(), "match_refresh", lambda bdb: matching.refresh(bdb))
+        return "re-matching in the background" if started else "re-matching is already running"
     st = matching.refresh(db)
     return f"evaluated {st['evaluated']} ({st['new']} new), unchanged {st['unchanged']}"
 
