@@ -183,7 +183,11 @@ def wa_templates_check(db, payload) -> str:
     if not (messaging._cfg("WHATSAPP_BUSINESS_ACCOUNT_ID", cfg) and messaging._cfg("WHATSAPP_ACCESS_TOKEN", cfg)):
         return "WhatsApp not set up"
     before = {r["key"]: r["meta_status"] for r in db.all("SELECT key, meta_status FROM message_templates")}
-    c = MT.cross_check(db, None, MT.fetch_meta_templates(cfg))
+    try:
+        fetched = MT.fetch_meta_templates(cfg)
+    except Exception as e:  # noqa: BLE001 — Meta refusing (e.g. app blocked) is reported, not retried 5 times and left dead
+        return f"Meta did not answer: {str(e)[:200]} — see Tools & admin → WhatsApp"
+    c = MT.cross_check(db, None, fetched)
     bad = [r for r in db.all("SELECT key, name, meta_status FROM message_templates WHERE meta_status IN "
                              "('REJECTED','DISABLED','PAUSED')") if before.get(r["key"]) != r["meta_status"]]
     for r in bad:

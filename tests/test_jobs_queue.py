@@ -40,3 +40,15 @@ def test_rematch_is_skipped_when_nothing_changed(app):
         assert matching.refresh_if_changed(db).get("skipped") == "nothing changed"
         db.execute("UPDATE automation_settings SET note = 'old' WHERE key = ?", (matching.SIGNATURE_KEY,))
         assert not matching.refresh_if_changed(db).get("skipped")
+
+
+def test_template_check_reports_a_meta_refusal_instead_of_dying(app, db, monkeypatch):
+    from teamos import meta_templates as MT
+    from teamos import messaging
+    monkeypatch.setattr(messaging, "_cfg", lambda k, c=None: "x")
+    def boom(cfg):
+        raise RuntimeError("HTTP Error 400: API access blocked")
+    monkeypatch.setattr(MT, "fetch_meta_templates", boom)
+    with app.app_context():
+        msg = jobs.HANDLERS["wa_templates_check"](db, {})
+    assert msg.startswith("Meta did not answer") and "blocked" in msg
