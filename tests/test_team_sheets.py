@@ -126,3 +126,32 @@ def test_two_checks_at_once_never_make_the_same_person_twice(app, db, monkeypatc
     assert CS.check_all(db) == "a check is already running"
     CS._unlock(db)
     assert CS._lock(db)
+
+
+def test_a_sheet_whose_cells_did_not_change_is_not_imported_again(app, db):
+    """Google stamps each download with a new time; the same cells must not make a new import every 10 minutes."""
+    import io
+    from openpyxl import Workbook
+    from teamos.domain import connected_sheets as CS
+
+    def book(stamp):
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Leads"
+        ws.append(["Name", "Phone", "Remarks"])
+        ws.append(["Test Owner", "9300000123", "call back"])
+        wb.properties.modified = __import__("datetime").datetime(2026, 1, 1, 0, stamp)
+        out = io.BytesIO()
+        wb.save(out)
+        return out.getvalue()
+    admin = db.one("SELECT * FROM users WHERE role = 'super_admin' ORDER BY id LIMIT 1")
+    sid = db.insert("connected_sheets", {"name": "T", "url": "https://docs.google.com/spreadsheets/d/x", "sheet_key": "x",
+                                         "active": 1, "auto_import": 1, "created_by": admin["id"],
+                                         "created_at": "2026-01-01T00:00:00Z"})
+    with app.test_request_context():
+        for stamp in (1, 2, 3):
+            sheet = db.one("SELECT * FROM connected_sheets WHERE id = ?", (sid,))
+            CS.check(db, sheet, admin, fetcher=lambda url, s=stamp: ("t.xlsx", book(s)))
+    n = db.scalar("SELECT COUNT(*) FROM sheet_imports")
+    assert n <= 2          # the first import (and at most one sync of known people), never one per check
+    assert "No change" in db.scalar("SELECT last_result FROM connected_sheets WHERE id = ?", (sid,))

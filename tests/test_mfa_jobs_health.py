@@ -126,7 +126,7 @@ def test_sla_sweep_alerts_once_and_escalates_after_24h(login, db):
 def test_healthz_reports_without_login(app):
     r = app.test_client().get("/healthz")
     assert r.status_code == 200 and r.json["status"] == "ok" and r.json["db"] == "ok"
-    assert set(r.json) == {"status", "db", "schema", "jobs_dead", "jobs_backlog_30m", "db_ms", "where"}
+    assert set(r.json) == {"status", "db", "schema", "jobs_dead", "jobs_backlog_30m", "db_ms", "where", "files_key"}
     assert isinstance(r.json["db_ms"], (int, float)) and r.json["where"] == "local"
 
 

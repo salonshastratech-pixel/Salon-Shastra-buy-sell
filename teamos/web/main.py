@@ -378,7 +378,21 @@ def healthz():
     # /internal/tick) shows as "degraded" in the body, but must never fail Render's health check — that would stop
     # every deploy, including the one that fixes it.
     return jsonify({"status": "ok" if stale == 0 else "degraded", "db": "ok", "schema": version,
-                    "jobs_dead": dead, "jobs_backlog_30m": stale, "db_ms": db_ms, "where": _where()}), 200
+                    "jobs_dead": dead, "jobs_backlog_30m": stale, "db_ms": db_ms, "where": _where(), "files_key": _files_key_state(db)}), 200
+
+
+def _files_key_state(db) -> str:
+    """ok / missing / invalid / old-secrets — whether saved secrets can be opened. Never the key itself."""
+    try:
+        from .. import files
+        from .. import integrations as IG
+        if files.key_problem():
+            return "invalid"
+        if not files.uploads_enabled():
+            return "missing"
+        return "old-secrets" if IG.secrets_unreadable(db) else "ok"
+    except Exception:  # noqa: BLE001
+        return "error"
 
 
 _WHERE: list = []

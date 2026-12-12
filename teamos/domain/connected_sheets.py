@@ -133,6 +133,16 @@ def check(db, sheet: dict, actor: dict | None = None, fetcher=None) -> str:
             result = "No change since the last check."
         else:
             p = SS.plan_many(db, [(name, data, chosen(sheet))])
+            # Google stamps every download with a fresh time, so the file bytes always differ: compare what the
+            # cells say (and the tabs chosen) instead, and skip the whole sync when none of it changed
+            import hashlib
+            import json as _json
+            sha = "c:" + hashlib.sha256(_json.dumps(
+                [[r["tab"], r["row_no"], r["raw"], r["action"]] for r in p["rows"]] + [sheet.get("tabs") or ""],
+                sort_keys=True, default=str).encode()).hexdigest()[:40]
+        if sha == sheet["last_sha"]:
+            result = "No change since the last check."
+        else:
             new = sum(1 for r in p["rows"] if r["action"] == "create")
             known = sum(1 for r in p["rows"] if r["action"] == "update")
             if not new and sheet.get("auto_import") and known:

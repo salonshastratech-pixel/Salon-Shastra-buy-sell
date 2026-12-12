@@ -326,7 +326,9 @@ def _integrations_page(template: str):
             changed = IG.save(db, g.user, {k: v for k, v in request.form.items() if k in IG.SETTINGS})
             flash(f"Saved: {', '.join(IG.SETTINGS[k][0] for k in changed)}." if changed else "Nothing changed.", "ok")
         except ValidationError as e:
-            flash(" ".join(str(v) for v in e.errors.values()), "error")
+            why = " ".join(str(v) for v in e.errors.values())
+            audit.record(db, g.user["id"], "integration.settings_refused", None, None, {"why": why[:300]})
+            flash(why, "error")
         return redirect(request.path + "#" + (request.form.get("connector") or ""))
     if act == "verify_token":
         try:
@@ -455,8 +457,11 @@ def _wa_discover(db):
         if tok:
             IG.save(db, g.user, {"WHATSAPP_ACCESS_TOKEN": tok})
             g.pop("_integration_overlay", None)
+            audit.record(db, g.user["id"], "integration.whatsapp_token_saved", None, None, {"length": len(tok)})
     except ValidationError as e:
-        flash(" ".join(str(v) for v in e.errors.values()), "error")
+        why = " ".join(str(v) for v in e.errors.values())
+        audit.record(db, g.user["id"], "integration.whatsapp_token_refused", None, None, {"why": why[:300]})
+        flash(why, "error")
         return redirect(request.path + "#steps")
     token = tok or messaging._cfg("WHATSAPP_ACCESS_TOKEN", current_app.config)
     if not token:
