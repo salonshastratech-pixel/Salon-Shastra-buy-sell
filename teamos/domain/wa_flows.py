@@ -46,7 +46,8 @@ ACTIONS = {"step": "Open another step", "category": "Choose category (creates th
            "url": "Send a web link", "register": "Seminar: send the payment link, then ask if they paid",
            "paid": "Seminar: they paid — book the seat and send the WhatsApp group link"}
 MENU_WORDS = {"hi", "hii", "hiii", "hello", "hey", "menu", "start over", "info", "details", "help", "options",
-              "namaste", "hai", "helo", "restart", "start", "main menu", "start again"}
+              "namaste", "hai", "helo", "restart", "start", "main menu", "start again", "reset"}
+RESTART_WORDS = {"restart", "start", "start over", "start again", "main menu", "reset"}
 NOT_INTERESTED = {"not interested", "no thanks", "no thank you", "not now", "no", "not intrested", "dont call",
                   "don't call", "do not call"}
 INTERESTED = {"yes", "interested", "call me", "yes please", "call", "please call", "call back", "callback", "ok call"}
@@ -627,6 +628,9 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
             return understood
     if not opp and not inq:
         return "start" if send_step(db, conv, "start", profile_name) else "start already sent"
+    if word in RESTART_WORDS:          # "restart" always means the main list, even for someone we know
+        send_step(db, conv, "start", profile_name, force=True)
+        return "restart"
     category = opp["kind"] if opp else inq["kind"]
     first_chat = db.scalar("SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND direction = 'in'",
                            (conv["id"],)) <= 1 and not db.scalar(

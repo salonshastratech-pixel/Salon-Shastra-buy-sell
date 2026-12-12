@@ -201,3 +201,11 @@ def test_admin_sends_marketing_directly_and_rejected_is_not_asked_again(wa, db, 
         pass
     assert I.approvals(db) == []                                           # said no: not asked again this week
     assert login("seller@t.test").get("/inbox/approvals").status_code == 403
+
+
+def test_restart_always_shows_the_main_list_even_for_a_known_lead(wa, db):
+    p = Phone(wa, db, "919300000181", "Vikas")
+    p.say("i want to invest")                              # now a known investor
+    assert p.say("hi")["template_key"] == "flow:buyer_menu"     # hi: their own menu
+    assert p.say("Restart")["template_key"] == "flow:start"      # restart: the main list
+    assert p.tap("start", "Need staff for my salon")["template_key"] == "flow:hire_menu"
