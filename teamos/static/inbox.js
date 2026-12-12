@@ -61,7 +61,37 @@
   if (form && text) {
     function grow() { text.style.height = "auto"; text.style.height = Math.min(text.scrollHeight, 160) + "px"; }
     text.addEventListener("input", grow);
+    // quick replies: type "/" + shortcut, pick with the mouse, arrows + Enter, or Tab
+    var qrEl = document.getElementById("qr-data"), pop = document.getElementById("qr-pop");
+    var qr = qrEl ? JSON.parse(qrEl.textContent || "[]") : [], hits = [], pick = 0;
+    function qrClose() { if (pop) { pop.hidden = true; pop.innerHTML = ""; } hits = []; }
+    function qrUse(i) { var h = hits[i]; if (!h) return; text.value = h.text; qrClose(); grow(); text.focus(); }
+    function qrShow() {
+      var v = text.value;
+      if (!pop || v.charAt(0) !== "/" || v.indexOf("\n") >= 0) { qrClose(); return; }
+      var q = v.slice(1).toLowerCase();
+      hits = qr.filter(function (r) { return r.shortcut.indexOf(q) === 0; });
+      if (!hits.length) { qrClose(); return; }
+      pick = Math.min(pick, hits.length - 1);
+      pop.innerHTML = "";
+      hits.forEach(function (h, i) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "qr-item" + (i === pick ? " on" : "");
+        var k = document.createElement("strong"); k.textContent = "/" + h.shortcut;
+        var t = document.createElement("span"); t.textContent = " " + h.text.slice(0, 90);
+        b.appendChild(k); b.appendChild(t);
+        b.addEventListener("mousedown", function (e) { e.preventDefault(); qrUse(i); });
+        pop.appendChild(b);
+      });
+      pop.hidden = false;
+    }
+    text.addEventListener("input", function () { pick = 0; qrShow(); });
     text.addEventListener("keydown", function (e) {
+      if (hits.length) {
+        if (e.key === "ArrowDown") { e.preventDefault(); pick = (pick + 1) % hits.length; qrShow(); return; }
+        if (e.key === "ArrowUp") { e.preventDefault(); pick = (pick + hits.length - 1) % hits.length; qrShow(); return; }
+        if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); qrUse(pick); return; }
+        if (e.key === "Escape") { qrClose(); return; }
+      }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : form.submit(); }
     });
     form.addEventListener("submit", function (e) {

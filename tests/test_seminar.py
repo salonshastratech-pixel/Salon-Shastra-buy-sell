@@ -260,3 +260,53 @@ def test_catchup_sends_the_links_once_to_everyone_who_asked_through_the_ad(wa, d
     assert got and GROUP in got[0]["body"] and "zionseminar" in got[0]["body"]
     assert not [m for m in b.inbox() if m["template_key"] == "flow:seminar_reply"]      # opted out
     assert "sent 0" in WF2.seminar_catchup(db, "2000-01-01T00:00:00Z")                    # never twice
+
+
+# -- Cashfree auto-confirm -----------------------------------------------------------------------------------------
+def _signed(app, payload, secret="cf_test_secret"):
+    import base64
+    import hashlib
+    import hmac
+    import json as _j
+    raw = _j.dumps(payload).encode()
+    ts = "1767000000"
+    sig = base64.b64encode(hmac.new(secret.encode(), ts.encode() + raw, hashlib.sha256).digest()).decode()
+    return app.test_client().post("/webhooks/cashfree", data=raw, headers={"x-webhook-timestamp": ts,
+                                                                          "x-webhook-signature": sig,
+                                                                          "Content-Type": "application/json"})
+
+
+def _paid(order, phone, amount=499, status="PAID"):
+    return {"type": "PAYMENT_FORM_ORDER_WEBHOOK", "data": {"form": {"form_id": "zionseminar"}, "order": {
+        "order_id": order, "order_amount": amount, "order_status": status,
+        "customer_details": {"customer_phone": phone, "customer_name": "Keerthi R"}}}}
+
+
+def test_cashfree_payment_confirms_the_seat_and_sends_the_group_link(wa, db, campaign):
+    from teamos.timeutil import now_iso
+    _ad(wa, db)
+    assert _signed(wa, _paid("o1", "9300990021")).status_code == 503        # off until the secret is set
+    wa.config["CASHFREE_SECRET_KEY"] = "cf_test_secret"
+    p = Phone(wa, db, "919300990021", "Keerthi")
+    p.say("Hello! Can I get more info on this?")
+    p.tap("seminar_info", "Register now")
+    db.execute("UPDATE conversations SET last_inbound_at = ?", (now_iso(),))
+    assert _signed(wa, _paid("o1", "9300990021"), secret="wrong").status_code == 401
+    r = _signed(wa, _paid("o1", "+91 93009 90021"))
+    assert r.status_code == 200 and "seat confirmed" in r.data.decode()
+    lead = _lead(db, "919300990021")
+    assert lead["stage"] == "enrolled"
+    assert db.scalar("SELECT amount FROM academy_payments WHERE lead_id = ? AND reference = 'cashfree:o1'",
+                     (lead["id"],)) == 499
+    assert any("Payment received" in m["body"] and GROUP in m["body"] for m in p.inbox())
+    assert "already recorded" in _signed(wa, _paid("o1", "9300990021")).data.decode()        # Cashfree retries
+    assert "ignored" in _signed(wa, _paid("o2", "9300990021", status="ACTIVE")).data.decode()
+
+
+def test_cashfree_payer_we_never_chatted_with_becomes_a_learner_with_a_seat(wa, db):
+    _ad(wa, db)
+    wa.config["CASHFREE_SECRET_KEY"] = "cf_test_secret"
+    r = _signed(wa, _paid("o9", "9300990022", amount=499))
+    assert r.status_code == 200
+    lead = _lead(db, "919300990022")
+    assert lead and lead["stage"] == "enrolled" and lead["full_name"] == "Keerthi R"

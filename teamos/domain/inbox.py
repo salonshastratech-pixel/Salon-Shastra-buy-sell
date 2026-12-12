@@ -625,10 +625,14 @@ def process_event(db, ev: dict) -> None:
             at = to_iso(datetime.fromtimestamp(int(ts), tz=timezone.utc)) if ts else None
             inter = body.get("interactive") or {}
             reply = inter.get("button_reply") or inter.get("list_reply") or {}
+            from . import wa_media_in as WM
+            media = WM.from_webhook(body)
             text = ((body.get("text") or {}).get("body") or reply.get("title") or (body.get("button") or {}).get("text")
-                    or f"[{body.get('type') or 'non-text'} message]")
+                    or (WM.text_for(*media) if media else None) or f"[{body.get('type') or 'non-text'} message]")
             msg = record_inbound(db, body.get("from", ""), text, body.get("id"), at, provider=ev["provider"],
                                  business_number_id=body.get("_to_number_id"))
+            if msg and media:     # keep the photo / voice note: Meta's link expires
+                WM.register(db, msg["id"], *media)
             if msg:   # a chat from a Meta ad (or any new chat, if switched on) becomes a lead — once
                 from . import wa_leads
                 raw = str(body.get("from", ""))

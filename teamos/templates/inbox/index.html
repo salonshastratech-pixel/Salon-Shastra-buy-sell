@@ -32,6 +32,7 @@
           {% if not wa.live %}<span class="badge warn">test mode — nothing is really sent</span>{% endif %}
           {% if conv.window_label %} · <span class="badge {{ 'warn' if conv.window_low else 'ok' }}" title="WhatsApp allows free replies for 24 hours after the customer's last message; after that only a paid template">⏳ Free replies for {{ conv.window_label }}</span>{% elif conv.contact_id %} · <span class="badge grey">Free-reply window closed — template only</span>{% endif %}
           {% if conv.waiting_label %} · <span class="badge bad">⏱ waiting {{ conv.waiting_label }} for a reply</span>{% endif %}</div></div>
+      <a class="btn sm ghost" href="{{ url_for('inbox.quick_replies') }}" title="Saved replies — type / in the box">⚡ Quick replies</a>
       <a class="btn sm" href="#chat-info">Details</a>
     </header>
 
@@ -51,7 +52,9 @@
       <div class="chat-note small" id="chat-note" role="status"></div>
       {% if window_open %}
       <form method="post" action="{{ url_for('inbox.send', conv_id=conv.id) }}" class="chat-form" id="chat-form">{{ csrf() }}<input type="hidden" name="mode" value="text">
-        <textarea name="text" id="chat-text" rows="1" maxlength="2000" placeholder="Type a message — Enter to send, Shift+Enter for a new line" required></textarea>
+        <div class="qr-pop" id="qr-pop" hidden></div>
+        <textarea name="text" id="chat-text" rows="1" maxlength="2000" placeholder="Type a message — or / for quick replies (e.g. /seminar). Enter sends, Shift+Enter new line" required></textarea>
+        <script type="application/json" id="qr-data">{{ quick|tojson }}</script>
         {% if warns %}<label class="check small"><input type="checkbox" name="acknowledge" value="1"> Send anyway — I've checked with my colleague</label>{% endif %}
         <button class="btn primary">Send reply</button>
       </form>
@@ -78,6 +81,19 @@
 
 {% if conv %}
 <div class="split chat-info" id="chat-info"><div>
+  <div class="card person-card"><h2>About this person</h2>
+    {% for r in people %}<div class="pc-rec">
+      <div><a href="{{ r.url }}"><strong>{{ r.kind }}</strong> {{ r.ref or '' }}</a> · <span class="badge">{{ (r.stage or '')|replace('_',' ') }}</span> · {{ r.owner or 'no owner' }}</div>
+      {% if r.what %}<div class="small">{{ r.what }}</div>{% endif %}
+      {% if r.task %}<div class="small">📌 Next: {{ r.task.title }}{% if r.task.due_at %} — {{ r.task.due_at|ist('%a %d %b, %I:%M %p') }}{% endif %}{% if r.task.who %} ({{ r.task.who }}){% endif %}</div>{% endif %}
+      {% for n in r.notes %}<div class="small muted">🗒 {{ n.at|ist('%d %b') }} {{ n.who or '' }}: {{ (n.body or '')[:140] }}</div>{% endfor %}
+    </div>{% else %}<p class="small muted">No record for this number yet.</p>{% endfor %}
+  </div>
+  <div class="card"><h2>Team note</h2>
+    <form method="post" action="{{ url_for('inbox.action', conv_id=conv.id) }}">{{ csrf() }}<input type="hidden" name="action" value="note">
+      <div class="field"><textarea name="note" rows="2" placeholder="Only the team sees this — e.g. “@Harika she paid, please confirm the seat”" required></textarea></div>
+      <button class="btn sm">Add note</button> <span class="small muted">Never sent to the customer. Shown in the chat, saved on the record; @name alerts them.</span></form>
+  </div>
   <div class="card"><h2>Linked records</h2>
     {% for o in links %}<div class="small"><a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }}</a> · {{ o.kind }}{% if o.salon_name %} · {{ o.salon_name }}{% endif %} · {{ o.stage|replace('_',' ') }}</div>{% else %}<p class="small muted">Not linked to a buyer or seller yet.</p>{% endfor %}
     {% if other %}<form method="post" action="{{ url_for('inbox.action', conv_id=conv.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="action" value="link">

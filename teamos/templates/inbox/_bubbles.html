@@ -4,13 +4,18 @@
 {% for m in msgs %}
   {% set d = m.created_at|ist('%a %d %b %Y') %}
   {% if d != ns.day %}<div class="chat-day" data-day="{{ d }}"><span>{{ d }}</span></div>{% set ns.day = d %}{% endif %}
-  {% if m.kind == 'system' and m.provider == 'internal' %}<div class="bubble sys" data-mid="{{ m.id }}">{{ m.body }} · {{ m.created_at|ist('%I:%M %p') }}</div>
+  {% if m.kind == 'system' and m.provider == 'internal' %}<div class="bubble sys{{ ' note' if (m.body or '').startswith('📝') }}" data-mid="{{ m.id }}">{{ m.body }} · {{ m.created_at|ist('%I:%M %p') }}</div>
   {% elif m.tapped %}<div class="bubble in tap" data-mid="{{ m.id }}" title="They tapped this button / list option">
     <div class="tap-label">👆 Tapped</div><div class="tap-choice">{{ m.body }}</div>
     <div class="bubble-meta"><span class="time">{{ m.created_at|ist('%I:%M %p') }}</span></div></div>
   {% else %}<div class="bubble {{ 'in' if m.direction == 'in' else 'out' }}{{ ' failed' if m.status in ('failed','uncertain') }}" data-mid="{{ m.id }}">
     {% if m.direction == 'out' %}<div class="bubble-who">{{ m.who }}{% if m.label %} <span class="bubble-tpl">{{ m.label }}</span>{% endif %}</div>{% endif %}
-    {% if m.media %}<div class="bubble-media">{{ m.media }}</div>{% endif %}
+    {% if m.file and m.file.status == 'stored' %}{% set src = url_for('inbox.media', mid=m.file.id) %}
+      {% if m.file.kind in ('image', 'sticker') %}<a href="{{ src }}" target="_blank" rel="noopener"><img class="bubble-img" src="{{ src }}" alt="Photo from the customer" loading="lazy"></a>
+      {% elif m.file.kind == 'audio' %}<audio class="bubble-audio" controls preload="none" src="{{ src }}"></audio>
+      {% elif m.file.kind == 'video' %}<video class="bubble-video" controls preload="none" src="{{ src }}"></video>
+      {% else %}<a class="bubble-file" href="{{ src }}">📄 {{ m.file.filename or 'Document' }} — download</a>{% endif %}
+    {% elif m.media %}<div class="bubble-media">{{ m.media }}{% if m.file and m.file.status in ('pending',) %} · saving…{% elif m.file and m.file.status in ('failed', 'too_big') %} · couldn't be saved{% endif %}</div>{% endif %}
     {% if m.text %}<div class="bubble-body">{{ m.html }}</div>{% endif %}
     <div class="bubble-meta"><span class="time">{{ m.created_at|ist('%I:%M %p') }}</span>{% if m.direction == 'out' %} <span class="tick st-{{ m.status }}" title="{{ m.tick_title }}">{{ m.tick }}</span>{% endif %}</div>
     {% if m.options %}<div class="bubble-opts">{% for o in m.options %}<span class="opt{{ ' chosen' if o == m.chosen }}">{{ '✔ ' if o == m.chosen }}{{ o }}</span>{% endfor %}</div>{% endif %}

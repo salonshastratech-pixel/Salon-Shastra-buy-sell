@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}Quick replies{% endblock %}
+{% block content %}
+<h1>⚡ Quick replies</h1>
+<p class="muted">In any chat, type <strong>/</strong> and the shortcut (e.g. <span class="mono">/seminar</span>) — the text drops into the reply box with the person's name and the seminar links filled in. You can change it before sending.
+Placeholders: <span class="mono">{name} {seminar_when} {seminar_fee} {seminar_pay} {seminar_group_link}</span>.</p>
+<div class="card">
+<table class="table"><thead><tr><th>Shortcut</th><th>Text</th>{% if admin %}<th></th>{% endif %}</tr></thead><tbody>
+{% for r in rows %}<tr>
+  {% if admin %}<td colspan="2"><form method="post" class="form-grid">{{ csrf() }}<input type="hidden" name="id" value="{{ r.id }}">
+    <div class="field"><input name="shortcut" value="{{ r.shortcut }}" class="mono" required></div>
+    <div class="field"><textarea name="body" rows="3" required>{{ r.body }}</textarea></div>
+    <div><button class="btn sm">Save</button></div></form></td>
+  <td><form method="post">{{ csrf() }}<input type="hidden" name="delete" value="{{ r.id }}"><button class="btn sm ghost">Remove</button></form></td>
+  {% else %}<td class="mono">/{{ r.shortcut }}</td><td style="white-space:pre-wrap">{{ r.body }}</td>{% endif %}
+</tr>{% endfor %}
+</tbody></table></div>
+{% if admin %}<form method="post" class="card">{{ csrf() }}<h2>Add a quick reply</h2>
+  <div class="form-grid"><div class="field"><label>Shortcut</label><input name="shortcut" placeholder="e.g. location" class="mono" required></div>
+  <div class="field"><label>Text</label><textarea name="body" rows="3" placeholder="e.g. Our studio is at … Google Maps: …" required></textarea></div></div>
+  <button class="btn primary">Add</button></form>{% endif %}
+{% endblock %}

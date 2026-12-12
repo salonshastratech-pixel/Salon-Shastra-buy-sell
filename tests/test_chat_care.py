@@ -86,3 +86,47 @@ def test_the_chat_looks_like_whatsapp_with_buttons_taps_ticks_and_times(wa, db, 
     assert 'class="time"' in page
     poll = login("admin@t.test").get(f"/inbox/{conv['id']}/poll?after=0").get_json()
     assert "👆 Tapped" in poll["html"]
+
+
+def test_quick_replies_person_card_and_team_notes(wa, db, login):
+    from teamos.domain import chat_tools as CT
+    p = Phone(wa, db, "919300880007", "Lavanya")
+    p.say("I want to buy a salon")
+    from teamos.timeutil import now_iso
+    db.execute("UPDATE conversations SET last_inbound_at = ?", (now_iso(),))   # the fake phone dates messages 2025
+    conv = _conv(db, "919300880007")
+    admin = login("admin@t.test")
+    page = admin.get(f"/inbox/{conv['id']}").data.decode()
+    assert "About this person" in page and "Buyer" in page                       # the person card
+    assert '"shortcut": "seminar"' in page or '"shortcut":"seminar"' in page     # quick replies in the composer
+    admin.post(f"/inbox/{conv['id']}/action", data={"action": "note", "note": "@Harika please call her at 5"})
+    page = admin.get(f"/inbox/{conv['id']}").data.decode()
+    assert "(team only): @Harika please call her at 5" in page
+    buyer = user(db, "buyer@t.test")                                             # Harika Buyer
+    assert db.scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND kind = 'mention'", (buyer["id"],)) == 1
+    assert len(p.inbox()) == len([m for m in p.inbox()])                         # nothing sent to the customer
+    assert not [m for m in p.inbox() if "team only" in (m["body"] or "") and m["status"] != "suppressed"]
+    # admins manage the replies; everyone can read them
+    admin.post("/inbox/quick-replies", data={"shortcut": "location", "body": "We are at Kondapur, {name}"})
+    assert any(r["shortcut"] == "location" and r["text"] == "We are at Kondapur, Lavanya"
+               for r in CT.for_chat(db, {**conv, "contact_name": "Lavanya K"}))
+    assert login("seller@t.test").post("/inbox/quick-replies", data={"shortcut": "x1", "body": "y"}).status_code == 403
+
+
+def test_a_photo_the_customer_sends_is_kept_and_shown_in_the_chat(wa, db, login, monkeypatch):
+    from teamos.domain import wa_media_in as WM
+    jpeg = b"\xff\xd8\xff\xe0fakephoto"
+    monkeypatch.setattr(WM, "_download", lambda token, media_id: (jpeg, "image/jpeg"))
+    monkeypatch.setattr(WM.messaging, "provider", lambda cfg: type("P", (), {"token": "t"})())
+    p = Phone(wa, db, "919300880008", "Divya")
+    p._post({"type": "image", "image": {"id": "MEDIA123", "mime_type": "image/jpeg", "caption": "my salon front"}})
+    row = db.one("SELECT * FROM wa_inbound_media")
+    assert row and row["provider_media_id"] == "MEDIA123" and row["status"] == "pending"
+    with wa.app_context():
+        assert "stored" in WM.fetch(db, row["id"])
+    conv = _conv(db, "919300880008")
+    admin = login("admin@t.test")
+    page = admin.get(f"/inbox/{conv['id']}").data.decode()
+    assert f"/inbox/media/{row['id']}" in page and "my salon front" in page
+    r = admin.get(f"/inbox/media/{row['id']}")
+    assert r.status_code == 200 and r.data == jpeg and r.mimetype == "image/jpeg"

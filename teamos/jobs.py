@@ -163,6 +163,12 @@ def seminar_catchup(db, payload) -> str:
     return wa_flows.seminar_catchup(db, (payload or {}).get("since") or to_iso(now_utc() - timedelta(hours=24)))
 
 
+@handler("wa_media_fetch")
+def wa_media_fetch(db, payload) -> str:
+    from .domain import wa_media_in
+    return wa_media_in.fetch(db, int((payload or {}).get("id") or 0))
+
+
 @handler("waiting_chats")
 def waiting_chats(db, payload) -> str:
     from .domain import chat_care

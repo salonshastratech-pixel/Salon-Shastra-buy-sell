@@ -43,9 +43,13 @@ def who(m: dict) -> str:
     return "🤖 Auto-reply" if key.startswith("flow:") else "🤖 Automatic"
 
 
-def shape(msgs: list[dict], before: dict | None = None) -> list[dict]:
+def shape(msgs: list[dict], before: dict | None = None, db=None) -> list[dict]:
     """Adds to each message: text (without the options line), options, media, tapped (a tap on our button / list),
     chosen (the option they tapped, on our message), html, tick, tick_title, who, label."""
+    kept = {}
+    if db is not None:
+        from .wa_media_in import for_messages
+        kept = for_messages(db, [m["id"] for m in msgs if m.get("direction") == "in" and m.get("id")])
     prev = before and dict(before)
     if prev:
         _split(prev)
@@ -56,6 +60,7 @@ def shape(msgs: list[dict], before: dict | None = None) -> list[dict]:
             if (m.get("body") or "").strip() in prev["options"]:
                 m["tapped"] = True
                 prev["chosen"] = m["body"].strip()
+        m["file"] = kept.get(m.get("id"))
         m["html"] = rich(m["text"])
         m["tick"], m["tick_title"] = tick(m.get("status")) if m.get("direction") == "out" else ("", "")
         m["who"] = who(m)

@@ -65,7 +65,7 @@ def _chat_ctx(db, conv_id: int) -> dict:
         conv["unread"] = 0
     from ..domain.chat_view import shape
     msgs = shape(db.all("SELECT m.*, u.full_name AS by_name FROM messages m LEFT JOIN users u ON u.id = m.sent_by "
-                        "WHERE conversation_id = ? ORDER BY m.id", (conv_id,)))
+                        "WHERE conversation_id = ? ORDER BY m.id", (conv_id,)), db=db)
     links = db.all("SELECT o.id, o.ref_code, o.kind, o.stage, b.name AS salon_name FROM conversation_links l "
                    "JOIN opportunities o ON o.id = l.opportunity_id LEFT JOIN salon_businesses b ON b.id = o.business_id "
                    "WHERE l.conversation_id = ?", (conv_id,))
@@ -86,7 +86,10 @@ def _chat_ctx(db, conv_id: int) -> dict:
         found = db.all("SELECT o.id, o.ref_code, o.kind, c.full_name, c.phone_normalized FROM opportunities o JOIN contacts c "
                        "ON c.id = o.contact_id WHERE lower(c.full_name) LIKE ? OR lower(o.ref_code) LIKE ? OR "
                        "c.phone_normalized LIKE ? LIMIT 10", (like, like, like))
-    return dict(conv=conv, msgs=msgs, links=links, other=other, templates=templates, blocks=blocks, warns=warns,
+    from ..domain import chat_tools as CT
+    quick = CT.for_chat(db, conv)
+    people = CT.person(db, conv)
+    return dict(quick=quick, people=people, conv=conv, msgs=msgs, links=links, other=other, templates=templates, blocks=blocks, warns=warns,
                 window_open=_window_open(conv), found=found, search=search, users=_active_users(db),
                 reply_from=I.number_label(db, I.sender_number(db, g.user, conv, free_text=True)),
                 template_from=I.number_label(db, I.sender_number(db, g.user)))
@@ -115,6 +118,45 @@ def _panel(conv_id: int | None):
     return render_template("inbox/index.html", rows=_list_rows(db, q), q=q, counts=counts, QUEUES=QUEUES,
                            uncertain=uncertain, team_numbers=team_numbers, STATUS=I.STATUS_LABELS,
                            wa=messaging.whatsapp_status(current_app.config), **ctx)
+
+
+@bp.route("/media/<int:mid>")
+@require("crm.view")
+def media(mid):
+    """A photo / voice note / file a customer sent (kept encrypted; only signed-in team members can open it)."""
+    from ..domain import wa_media_in as WM
+    got = WM.read(get_db(), mid)
+    if not got:
+        abort(404)
+    data, mime, name = got
+    headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+    if not mime.startswith(("image/", "audio/", "video/")):
+        headers["Content-Disposition"] = f'attachment; filename="{(name or "file").replace(chr(34), "")}"'
+    return Response(data, mimetype=mime, headers=headers)
+
+
+@bp.route("/quick-replies", methods=["GET", "POST"])
+@require("crm.view")
+def quick_replies():
+    """Saved chat replies (type "/" in a chat). Everyone uses them; admins add, change and remove them."""
+    from ..domain import chat_tools as CT
+    db = get_db()
+    admin = user_can(db, g.user, "settings.manage")
+    if request.method == "POST":
+        if not admin:
+            abort(403)
+        f = request.form
+        try:
+            if f.get("delete"):
+                CT.delete(db, int(f["delete"]))
+                flash("Removed.", "ok")
+            else:
+                CT.save(db, g.user, int(f.get("id") or 0) or None, f.get("shortcut"), f.get("body"))
+                flash("Saved.", "ok")
+        except ValidationError as e:
+            flash(_msg(e), "error")
+        return redirect(url_for("inbox.quick_replies"))
+    return render_template("inbox/quick_replies.html", rows=CT.all_replies(db), admin=admin)
 
 
 @bp.route("/approvals", methods=["GET", "POST"])
@@ -195,7 +237,7 @@ def poll(conv_id):
                  "WHERE conversation_id = ? AND m.id > ? ORDER BY m.id", (conv_id, after))
     if new:          # the message before, so a tap on its buttons shows as a tap
         new = shape(new, db.one("SELECT * FROM messages WHERE conversation_id = ? AND id <= ? ORDER BY id DESC LIMIT 1",
-                                (conv_id, after)))
+                                (conv_id, after)), db=db)
     if new and conv["unread"] and conv["assigned_to"] in (None, g.user["id"]):
         db.update("conversations", conv_id, {"unread": 0})
     # delivery ticks of the recent outgoing messages change after they are shown
@@ -282,6 +324,9 @@ def action(conv_id):
             I.assign(db, g.user, conv_id, int(f.get("user_id") or 0) or None, f.get("note"))
         elif a == "link":
             I.link(db, g.user, conv_id, int(f.get("opportunity_id") or 0))
+        elif a == "note":
+            from ..domain import chat_tools as CT
+            CT.team_note(db, g.user, conv_id, f.get("note"))
         elif a in ("close", "reopen"):
             I.set_status(db, g.user, conv_id, "closed" if a == "close" else "open")
         else:
@@ -624,6 +669,14 @@ def batch_csv(batch_id):
 
 
 # -- Webhook (provider → us). Public, but every POST must carry a valid signature. -------------------
+@webhook.route("/cashfree", methods=["POST"])
+def cashfree_webhook():
+    """Cashfree says someone paid on the seminar payment form: the seat is confirmed by itself (signed calls only)."""
+    from ..domain import cashfree as CF
+    code, note = CF.handle(get_db(), request.get_data(), request.headers)
+    return Response(note, status=code, mimetype="text/plain")
+
+
 @webhook.route("/whatsapp", methods=["GET", "POST"])
 def whatsapp():
     cfg = current_app.config
