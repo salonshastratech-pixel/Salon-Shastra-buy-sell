@@ -391,7 +391,12 @@ def _files_key_state(db) -> str:
             import hashlib
             k = files._clean_key()
             # why, plus a 6-character fingerprint to compare with the intended key (cannot be turned back into it)
-            return f"invalid ({prob}; length {len(k)}; fp {hashlib.sha256(k.encode()).hexdigest()[:6]})"
+            try:
+                files._fernet()
+                err = ""
+            except Exception as e:  # noqa: BLE001 — the library's own words (never contain the key)
+                err = f"; error {type(e).__name__}: {str(e)[:120]}"
+            return f"invalid ({prob}; length {len(k)}; fp {hashlib.sha256(k.encode()).hexdigest()[:6]}{err})"
         if not files.uploads_enabled():
             return "missing"
         return "old-secrets" if IG.secrets_unreadable(db) else "ok"
