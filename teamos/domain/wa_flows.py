@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import secrets
 from datetime import timedelta
 
@@ -60,7 +61,8 @@ DEFAULT_STEPS = [
      "exchange.\n\nWe help salon owners sell or find partners, investors own profitable salons, and people build a "
      "career in beauty.\n\nWhat brings you here?", "list", "Choose",
      [("I own a salon", "category", "seller"), ("I want to invest / own a salon", "category", "buyer"),
-      ("Academy courses", "category", "academy"), ("Job in a salon", "category", "job")]),
+      ("Academy courses", "category", "academy"), ("Job in a salon", "category", "job"),
+      ("Seminar & workshops", "step", "seminar_info")]),     # added last: menus already sent keep their order
     ("seller_menu", "seller", "Salon owner menu", "Great to meet you, {name}! 💈\n\nWe help salon owners *sell "
      "confidentially*, *bring in a partner* and get a *free valuation* — your salon's name is never shared without your "
      "approval.\n\nYour advisor is *{advisor}* ({phone}). How can we help?", "buttons", None,
@@ -88,6 +90,18 @@ DEFAULT_STEPS = [
      "managers in good salons across the city.\n\nShare your profile and our team will call you with matching "
      "openings.", "buttons", None, [("Quick details", "step", "job_q_role"), ("Full profile form", "form", ""),
                                      ("Talk to our team", "callback", "")]),
+    # the online masterclass promoted on Meta ads (Academy; flyer: static/brand/wa/seminar_info.jpg). "Register
+    # now" books a call-back until the payment link is set (Auto-replies → this step → button action "web link").
+    ("seminar_info", "academy", "Seminar details", "Hello {name}! 🎓 Thank you for your interest in our *Online "
+     "Masterclass* by *Zion Beauty Solutions & Academy*:\n*Mummy Mask Facial, EMS Microcurrent Fingers & Dark Circles "
+     "Treatment*\n\n📅 *15th December* · 💻 Live online class\n💰 *Now only ₹499* (regular ₹1,999)\n\n"
+     "*What you'll learn*\n✨ Mummy Mask Facial — instant brightening, deep detox & tightening, more collagen\n"
+     "⚡ EMS Microcurrent Fingers — non-invasive face lift, lifts & defines facial contours\n"
+     "👁️ Dark Circles Treatment — less dark circles & puffiness, brighter eyes\n\n"
+     "✅ Live step-by-step demo · professional techniques · live doubt clearing · *e-certificate*\n"
+     "🎁 Students get the Mummy Mask, EMS device & Dark Circles device at the best price in the market\n\n"
+     "📞 Registration: *78939 30002*\n⏳ Limited seats — tap *Register now*.", "buttons", None,
+     [("Register now", "callback", ""), ("Call me", "callback", ""), ("Other courses", "step", "academy_menu")]),
     # questions: the prospect's next message is saved on their record, then the next question follows
     ("seller_q_salon", "seller", "Q: salon name", "Lovely! What is your salon's name? 💇", "none", None, []),
     ("seller_q_area", "seller", "Q: salon area", "Which area and city is it in? (e.g. Kondapur, Hyderabad)", "none",
@@ -523,8 +537,8 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
         kind = WI.ad_category(db, referral)
         if kind:                    # came from an ad for this vertical: they see its options at once
             create_for_category(db, conv, kind, profile_name, from_ad=WI.ad_label(referral))
-            send_step(db, db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],)), CATEGORY_MENU[kind],
-                      profile_name, force=True)
+            send_step(db, db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],)),
+                      WI.ad_step(referral) or CATEGORY_MENU[kind], profile_name, force=True)
             return "ad:" + kind
     if word not in MENU_WORDS | NOT_INTERESTED | INTERESTED and len(word) > 2:
         understood = _understand(db, conv, text, opp, inq, profile_name)
@@ -648,6 +662,10 @@ def do_action(db, conv, action: str, target: str, label: str, profile_name=None)
     if action == "step":
         if target == "menu":
             target = CATEGORY_MENU.get((opp or {}).get("kind") or (inq or {}).get("kind"), "start")
+        flow = db.scalar("SELECT flow FROM wa_flow_steps WHERE key = ?", (target,))
+        if not opp and not inq and flow in CATEGORY_MENU:      # e.g. "Seminar & workshops" from the first menu
+            create_for_category(db, conv, flow, profile_name)
+            conv = db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],))
         send_step(db, conv, target, profile_name, force=True)
     elif action == "category":
         create_for_category(db, conv, target, profile_name)
@@ -874,3 +892,42 @@ def _template_followup(db, conv, opp, inq) -> bool:
         return False
     _note(db, opp, inq, f"No reply on WhatsApp for a day — follow-up sent: “{t['name']}”")
     return True
+
+
+# -- the Salon Shastra picture set (scripts/make_wa_images.py draws them in the brand style) ----------
+BRAND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "brand", "wa")
+
+
+def brand_images() -> dict[str, str]:
+    """step key -> file path of the brand picture made for it."""
+    if not os.path.isdir(BRAND_DIR):
+        return {}
+    return {f.rsplit(".", 1)[0]: os.path.join(BRAND_DIR, f) for f in sorted(os.listdir(BRAND_DIR))
+            if f.lower().endswith((".png", ".jpg"))}
+
+
+def install_brand_images(db, actor, replace: bool = False) -> dict:
+    """Put the Salon Shastra picture on each auto-reply it was made for. A step that already has a picture keeps
+    it unless replace=True. Re-running reuses the pictures already uploaded (no duplicates)."""
+    if not user_can(db, actor, "settings.manage"):
+        raise PermissionDenied("settings.manage")
+    ensure_steps(db)
+    out = {"added": [], "kept": [], "missing": []}
+    for key, path in brand_images().items():
+        st = db.one("SELECT id, title, media_id FROM wa_flow_steps WHERE key = ?", (key,))
+        if not st:
+            out["missing"].append(key)
+            continue
+        fname = f"salon-shastra-{key}{os.path.splitext(path)[1]}"
+        mid = db.scalar("SELECT id FROM wa_media WHERE filename = ? ORDER BY id DESC LIMIT 1", (fname,))
+        if st["media_id"] and (st["media_id"] == mid or not replace):
+            out["kept"].append(st["title"])
+            continue
+        if not mid:
+            with open(path, "rb") as fh:
+                mid = upload(db, actor, fh.read(), fname, f"Salon Shastra — {st['title']}")
+        with db:
+            db.execute("UPDATE wa_flow_steps SET media_id = ? WHERE id = ?", (mid, st["id"]))
+            audit.record(db, actor["id"], "wa_flow.brand_image", "wa_flow_step", st["id"], {"media": mid})
+        out["added"].append(st["title"])
+    return out

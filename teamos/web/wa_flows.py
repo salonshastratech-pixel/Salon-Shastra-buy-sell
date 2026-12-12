@@ -74,7 +74,11 @@ def media():
     db = get_db()
     if request.method == "POST":
         try:
-            if request.form.get("action") == "delete":
+            if request.form.get("action") == "brand":
+                r = WF.install_brand_images(db, g.user, replace=request.form.get("replace") == "1")
+                flash(f"Salon Shastra pictures added to {len(r['added'])} auto-replies"
+                      + (f"; {len(r['kept'])} kept their own picture" if r["kept"] else "") + ".", "ok")
+            elif request.form.get("action") == "delete":
                 WF.delete_media(db, g.user, int(request.form.get("media_id") or 0))
                 flash("Removed.", "ok")
             else:
@@ -84,7 +88,9 @@ def media():
         except ValidationError as e:
             flash(_msg(e), "error")
         return redirect(url_for("wa_flows.media"))
-    return render_template("wa_flows/media.html", media=WF.media_list(db), LIMITS=WF.LIMITS)
+    brand = [{"key": k, "file": __import__("os").path.basename(p), "title": (WF.step(db, k) or {}).get("title") or k}
+             for k, p in WF.brand_images().items()]
+    return render_template("wa_flows/media.html", media=WF.media_list(db), LIMITS=WF.LIMITS, brand=brand)
 
 
 @bp.route("/smart", methods=["GET", "POST"])

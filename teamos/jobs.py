@@ -197,6 +197,15 @@ def wa_templates_check(db, payload) -> str:
     return f"{c['approved']} approved, {c['pending']} pending, {c['rejected']} rejected, {c['missing']} missing"
 
 
+@handler("wa_brand_images")
+def wa_brand_images(db, payload) -> str:
+    """Admin, once: put the Salon Shastra pictures on the auto-replies (steps with their own picture keep it)."""
+    from .domain import wa_flows
+    admin = db.one("SELECT * FROM users WHERE is_active = 1 AND role = 'super_admin' ORDER BY id LIMIT 1")
+    r = wa_flows.install_brand_images(db, admin, replace=bool((payload or {}).get("replace")))
+    return f"added to {len(r['added'])}: {', '.join(r['added'])}; kept {len(r['kept'])}; missing {r['missing']}"
+
+
 @handler("resend_failed")
 def resend_failed(db, payload) -> str:
     """Admin, once: resend what a refused WhatsApp number never delivered. payload {"number_id": "...", "dry": true}"""

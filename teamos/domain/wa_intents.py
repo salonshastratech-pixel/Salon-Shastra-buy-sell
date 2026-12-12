@@ -40,7 +40,11 @@ SYNONYMS = {"parlour": "salon", "parlor": "salon", "saloon": "salon", "spa": "sa
             "naukri": "job", "work": "job", "opening's": "job", "salary": "job", "fee": "fees", "charges": "price",
             "cost": "price", "rate": "price", "much": "price", "call": "call", "calling": "call", "phone": "call",
             "ring": "call", "contact": "call", "address": "location", "where": "location", "located": "location",
-            "branch": "location", "office": "location", "valuation": "value", "worth": "value", "evaluate": "value"}
+            "branch": "location", "office": "location", "valuation": "value", "worth": "value", "evaluate": "value",
+            "seminars": "seminar", "seminor": "seminar", "semina": "seminar", "semenar": "seminar",
+            "webinar": "seminar", "workshop": "seminar", "workshops": "seminar", "masterclass": "seminar",
+            "mummy": "mummy", "mumy": "mummy", "mummi": "mummy", "micro": "microcurrent",
+            "microcurrents": "microcurrent", "circle": "circles", "darkcircles": "circles"}
 
 DEFAULT_INTENTS = [
     ("more_info", "Wants more information (the usual first message from an ad)", None, "step", "menu",
@@ -66,6 +70,12 @@ DEFAULT_INTENTS = [
      ["course details", "hair course fees", "beautician course", "makeup course", "academy admission",
       "learn hairdressing", "nail art course", "training with certificate", "course duration and fees",
       "barber training", "student", "i want to learn", "academy student"]),
+    ("seminar", "Wants the seminar / workshop details (Meta ad)", "academy", "step", "seminar_info",
+     ["interested in seminar", "i want to join the seminar", "seminar details", "seminar fees", "seminar registration",
+      "register for seminar", "join online seminar", "workshop details", "when is the seminar", "seminar date and time",
+      "mummy mask facial", "mummy mask facial seminar", "ems microcurrent", "microcurrent fingers",
+      "dark circles treatment", "dark circle treatment seminar", "facial seminar", "skin treatment workshop",
+      "where is the seminar", "seminar address", "how to register seminar", "i want to attend the seminar"]),
     ("job", "Looking for a job in a salon", "job", "category", "job",
      ["job vacancy", "looking for a job", "any openings for stylist", "need work in salon", "hair stylist job",
       "beautician job", "barber job", "salary for stylist", "salon manager job", "naukri chahiye",
@@ -239,9 +249,22 @@ def stats(db) -> dict:
 
 
 # -- which vertical an ad is for ---------------------------------------------------------------------
+# ads for a specific offer open its own step straight away (the vertical comes from AD_WORDING below)
+AD_STEPS = [("seminar_info", r"\b(seminars?|workshops?|webinars?|masterclass|mummy mask|microcurrent|dark circles?)\b")]
+
+
+def ad_step(ref: dict | None) -> str | None:
+    text = " ".join(str((ref or {}).get(k) or "") for k in ("headline", "body", "source_url")).lower()
+    for key, pattern in AD_STEPS:
+        if re.search(pattern, text):
+            return key
+    return None
+
+
 AD_WORDING = [
     ("job", r"\b(we are hiring|hiring|job|jobs|vacanc\w*|careers?|join our team|stylists? wanted)\b"),
-    ("academy", r"\b(academy|course|courses|training|certificat\w*|classes|learn|admissions?)\b"),
+    ("academy", r"\b(academy|course|courses|training|certificat\w*|classes|learn|admissions?|seminars?|"
+                r"workshops?|webinars?|masterclass|mummy mask|microcurrent|dark circles?)\b"),
     ("seller", r"\b(sell your|selling your|your salon|salon owners?|valuation|exit your|partner for your)\b"),
     ("buyer", r"\b(salons? for sale|running salons?|own a salon|own your salon|franchise|invest\w*|investors?|"
               r"business opportunit\w*|start your salon|open your salon)\b"),
@@ -310,7 +333,7 @@ def remove_ad_route(db, actor, route_id: int) -> None:
 def _top_up(db) -> None:
     """Built-in sample sentences added in an update reach intents that already exist (nothing is removed, an admin's
     own sentences stay). Runs once per update."""
-    marker = "intents_topup_v3"
+    marker = "intents_topup_v4"
     if db.scalar("SELECT key FROM automation_settings WHERE key = ?", (marker,)):
         return
     with db:

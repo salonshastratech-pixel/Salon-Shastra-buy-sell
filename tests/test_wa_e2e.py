@@ -268,3 +268,30 @@ def test_a_lead_from_a_click_to_whatsapp_ad_gets_their_menu_on_the_first_message
     p.say("yes")                                                     # one call task, not two
     assert db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_id = ? AND status = 'open' AND (title LIKE 'Replied on "
                      "WhatsApp%' OR title LIKE 'Asked for a call%')", (bid,)) == 1
+
+
+def test_seminar_ad_lead_gets_the_seminar_details_and_lands_in_the_academy(wa, db):
+    meena = Phone(wa, db, "919300550091", "Meena")
+    got = meena.say("Hi mam I want to join an online seminar")
+    assert got["template_key"] == "flow:seminar_info"
+    assert "Mummy Mask Facial" in got["body"] and "₹499" in got["body"] and "15th December" in got["body"]
+    assert "Online" in got["body"] and "e-certificate" in got["body"]
+    assert "78939 30002" in got["body"] and "Register now" in got["body"]
+    lead = db.one("SELECT * FROM academy_leads WHERE phone_normalized = '+919300550091'")
+    assert lead, "the seminar enquiry becomes an Academy lead"
+    meena.tap("seminar_info", "Register now")                       # until the payment link is set: a call-back
+    assert meena.last()["template_key"] == "flow:callback_booked"
+
+
+def test_more_info_strangers_can_pick_the_seminar_from_the_first_menu(wa, db):
+    ravi = Phone(wa, db, "919300550092", "Ravi")
+    assert ravi.say("Can I get more info on this?")["template_key"] == "flow:start"
+    assert WF.step(db, "start")["opts"][-1]["label"] == "Seminar & workshops"
+    assert ravi.tap("start", "Seminar & workshops")["template_key"] == "flow:seminar_info"
+    assert db.scalar("SELECT COUNT(*) FROM academy_leads WHERE phone_normalized = '+919300550092'") == 1
+
+
+def test_a_seminar_ad_opens_the_seminar_step():
+    from teamos.domain import wa_intents as WI
+    assert WI.ad_step({"headline": "Mummy Mask Facial seminar — ₹499"}) == "seminar_info"
+    assert WI.ad_step({"headline": "Own a profitable salon"}) is None

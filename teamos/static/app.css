@@ -1531,3 +1531,7 @@ html[data-theme="dark"] .chat-day span { background: #2a2725; }
   .chat-panel:not(.has-chat) .chat-main-pane { display: none; }
   .chat-back { display: block; }
 }
+.brand-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin: 10px 0 12px; }
+.brand-strip figure { margin: 0; }
+.brand-strip img { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; }
+.brand-strip figcaption { color: var(--muted); margin-top: 4px; }

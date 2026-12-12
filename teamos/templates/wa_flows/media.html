@@ -5,6 +5,12 @@
 <div class="ph"><div><h1>Pictures, videos & files</h1><div class="sub">Images, videos, audio and brochures that attract prospects. Upload here, then pick one in any step of the WhatsApp flows.</div></div></div>
 {% include "whatsapp/_nav.html" %}
 
+{% if brand %}<div class="card"><div class="card-h"><h2>Salon Shastra picture set</h2><span class="small muted">{{ brand|length }} pictures in the brand style</span></div>
+  <p class="small">Ready-made pictures in Salon Shastra's colours, fonts and logo — one for each main auto-reply (welcome, the seminar flyer, salon owners, how selling works, investors, academy, courses, jobs, thank-you, call-back, after hours). They appear above the message on WhatsApp.</p>
+  <div class="brand-strip">{% for b in brand %}<figure><img src="{{ url_for('static', filename='brand/wa/' ~ b.file) }}" alt="{{ b.title }}" loading="lazy"><figcaption class="small">{{ b.title }}</figcaption></figure>{% endfor %}</div>
+  <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="brand"><button class="btn primary">Use these pictures</button>
+    <label class="check small"><input type="checkbox" name="replace" value="1"> also replace pictures I chose myself</label></form></div>{% endif %}
+
 <form method="post" enctype="multipart/form-data" class="card">{{ csrf() }}<h2>Upload</h2>
   <div class="form-grid">
     <div class="field"><label>File</label><input type="file" name="file" required accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/amr,application/pdf"></div>

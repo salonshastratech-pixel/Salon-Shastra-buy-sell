@@ -199,3 +199,36 @@ def test_whatsapp_has_its_own_section_in_tools_and_admin(flows, db, login):
     for url in ("/admin/templates", "/admin/wa-flows/", "/admin/wa-flows/media", "/inbox/batches"):
         assert "Message wording" in admin.get(url).data.decode(), url               # one WhatsApp menu
     assert "Message wording" not in login("buyer@t.test").get("/inbox/batches").data.decode()   # admin-only parts
+
+
+def test_salon_shastra_pictures_go_on_the_auto_replies(app, db, login):
+    from teamos.domain import wa_flows as WF
+    keys = WF.brand_images()
+    assert {"start", "seller_menu", "buyer_menu", "after_hours"} <= set(keys)
+    admin = login("admin@t.test")
+    page = admin.get(url_media(app)).data.decode()
+    assert "Salon Shastra picture set" in page
+    with app.test_request_context():
+        WF.ensure_steps(db)
+    own = db.scalar("SELECT id FROM wa_flow_steps WHERE key = 'after_hours'")
+    png = open(keys["start"], "rb").read()
+    with app.test_request_context():
+        mine = WF.upload(db, db.one("SELECT * FROM users WHERE email = 'admin@t.test'"), png, "mine.png", "Mine")
+    db.execute("UPDATE wa_flow_steps SET media_id = ? WHERE id = ?", (mine, own))
+    r = admin.post(url_media(app), {"action": "brand"}, follow_redirects=True).data.decode()
+    assert "Salon Shastra pictures added to" in r and "kept their own picture" in r
+    assert db.scalar("SELECT media_id FROM wa_flow_steps WHERE id = ?", (own,)) == mine        # own picture kept
+    with_pic = db.scalar("SELECT COUNT(*) FROM wa_flow_steps WHERE media_id IS NOT NULL")
+    assert with_pic == len(keys)
+    n = db.scalar("SELECT COUNT(*) FROM wa_media")
+    admin.post(url_media(app), {"action": "brand"})                                         # again: no duplicates
+    assert db.scalar("SELECT COUNT(*) FROM wa_media") == n
+    st = WF.step(db, "seller_menu")
+    payload = WF.payloads(st, {"name": "A", "advisor": "B", "phone": "1"})[0][0]
+    assert payload["type"] == "interactive" and payload["interactive"]["header"]["type"] == "image"
+
+
+def url_media(app):
+    with app.test_request_context():
+        from flask import url_for
+        return url_for("wa_flows.media")
