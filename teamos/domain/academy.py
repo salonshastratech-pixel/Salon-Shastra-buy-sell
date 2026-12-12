@@ -752,7 +752,8 @@ SEMINAR = {"name": "Online Masterclass: Mummy Mask Facial, EMS Microcurrent Fing
                     "detox & tightening, collagen\nEMS Microcurrent Fingers: non-invasive face lift, defines contours\n"
                     "Dark Circles Treatment: less dark circles & puffiness, brighter eyes\nLive demo, doubt clearing, "
                     "e-certificate\nStudents get the devices at the best price\nNow ₹499 (regular ₹1,999)",
-           "dates": ["2026-12-15", "2026-12-16", "2026-12-17"],       # one session a day; they choose in the form
+           "date": "2026-12-15", "time": "14:00",                      # IST
+           "join_link": "https://meet.google.com/xit-pfys-brm",        # only ever sent to people enrolled (paid)
            "pay_link": "https://payments.cashfree.com/forms/zionseminar"}
 SEMINAR_REMIND_H = (26, 2)         # reminders this many hours before the start
 SEMINAR_THANKS_AFTER_H = 3          # the thank-you goes this long after the start (in working hours)
@@ -772,11 +773,12 @@ def ensure_seminar(db) -> int:
                                             "is_active": 1, "is_seminar": 1, "created_at": now, "updated_at": now,
                                             "position": (db.scalar("SELECT MAX(position) FROM academy_courses") or 0)
                                             + 1})
-        for d in SEMINAR["dates"]:
-            db.insert("academy_batches", {"course_id": cid, "name": datetime.fromisoformat(d).strftime("%d %b")
-                                          + " · Live online", "start_date": d, "end_date": d, "timing": "Live online",
-                                          "status": "upcoming", "pay_link": SEMINAR["pay_link"],
-                                          "created_at": now, "updated_at": now})
+        d = SEMINAR["date"]
+        db.insert("academy_batches", {"course_id": cid, "name": "15 Dec · 2 PM · Live online", "start_date": d,
+                                      "end_date": d, "timing": "2:00 PM, live online",
+                                      "starts_at": to_iso(datetime.fromisoformat(f"{d}T{SEMINAR['time']}:00+05:30")),
+                                      "status": "upcoming", "pay_link": SEMINAR["pay_link"],
+                                      "join_link": SEMINAR["join_link"], "created_at": now, "updated_at": now})
     return cid
 
 

@@ -109,8 +109,8 @@ DEFAULT_STEPS = [
                    ("Device offer", "step", "seminar_devices"), ("Register now", "register", ""),
                    ("Talk to a counsellor", "callback", ""), ("Other courses", "step", "academy_menu")]),
     ("seminar_time", "academy", "Seminar: date & time", "📅 The masterclass is on *{seminar_when}* — a live online "
-     "class. You pick your day in the registration form.\n\nOnce you register, we send the exact time and your "
-     "joining link here on WhatsApp, with a reminder the day before and 2 hours before. ⏰", "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
+     "class.\n\nOnce you register, we send your joining link here on WhatsApp — with a reminder the day before and "
+     "2 hours before the class. ⏰", "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
     ("seminar_online", "academy", "Seminar: online?", "💻 Yes — it's a *live online class*. Join from your phone or "
      "laptop, from anywhere.\n\nYou watch every treatment demonstrated step by step and can clear your doubts live "
      "with the trainer.", "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
@@ -724,8 +724,8 @@ def _register(db, conv, profile_name) -> None:
         return
     v = variables(db, conv, opp, inq, profile_name)
     _text(db, conv, f"Great, {v['name']}! 🎉 Here is your secure payment link for the masterclass on "
-                    f"*{v['seminar_when']}* ({v['seminar_fee']}):\n{link}\n\nChoose your day in the form. As soon as you pay, "
-                    "your seat is confirmed here on WhatsApp. ✅ Any trouble paying? Reply *call me*.", opp)
+                    f"*{v['seminar_when']}* ({v['seminar_fee']}):\n{link}\n\nAs soon as you pay, your seat is "
+                    "confirmed here on WhatsApp. ✅ Any trouble paying? Reply *call me*.", opp)
     _note(db, opp, inq, "Sent the seminar payment link on WhatsApp")
     _task(db, opp, inq, "Seminar: payment link sent — check the payment and enrol them in the batch", "high", 120)
     if inq.get("owner_id"):

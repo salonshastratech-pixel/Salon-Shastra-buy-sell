@@ -32,10 +32,15 @@ def _lead(db, number):
 def test_the_masterclass_comes_with_its_cashfree_link(app, db):
     cid = A.ensure_seminar(db)
     assert A.next_seminar(db)["pay_link"] == "https://payments.cashfree.com/forms/zionseminar"
-    days = [r["start_date"] for r in db.all("SELECT start_date FROM academy_batches WHERE course_id = ? ORDER BY "
-                                            "start_date", (cid,))]
-    assert days == ["2026-12-15", "2026-12-16", "2026-12-17"]
-    db.execute("UPDATE academy_batches SET start_date = REPLACE(start_date, '2026', '2030')")   # always in the future
+    rows = db.all("SELECT * FROM academy_batches WHERE course_id = ?", (cid,))
+    assert len(rows) == 1 and rows[0]["start_date"] == "2026-12-15" and rows[0]["starts_at"] == "2026-12-15T08:30:00Z"
+    assert rows[0]["join_link"] == "https://meet.google.com/xit-pfys-brm"
+    db.execute("UPDATE academy_batches SET start_date = REPLACE(start_date, '2026', '2030'), "
+               "starts_at = REPLACE(starts_at, '2026', '2030')")                        # always in the future
+    assert A.seminar_dates(db) == "Sun 15 Dec, 02:00 PM"
+    for d in ("2030-12-16", "2030-12-17"):                       # several sessions: they choose their day
+        db.insert("academy_batches", {"course_id": cid, "name": d, "start_date": d, "status": "upcoming",
+                                      "created_at": "2030-01-01T00:00:00Z", "updated_at": "2030-01-01T00:00:00Z"})
     assert A.seminar_dates(db) == "15, 16 or 17 Dec (choose your day)"
 
 
@@ -53,6 +58,16 @@ def test_seminar_questions_flow_answers_each_question(wa, db):
     assert when["template_key"] == "flow:seminar_time" and "11:00 AM" in when["body"]
     assert p.tap("seminar_time", "Another question")["template_key"] == "flow:seminar_faq"
     assert p.tap("seminar_faq", "E-certificate")["template_key"] == "flow:seminar_cert"
+
+
+def test_the_meeting_link_never_goes_in_public_replies(wa, db):
+    A.ensure_seminar(db)
+    p = Phone(wa, db, "919300660008", "Usha")
+    p.say("seminar")
+    p.tap("seminar_info", "Ask a question")
+    p.tap("seminar_faq", "Date & time")
+    p.tap("seminar_time", "Register now")
+    assert not [m for m in p.inbox() if "meet.google.com" in (m["body"] or "")]
 
 
 def test_register_now_sends_the_payment_link_and_a_task(wa, db):
