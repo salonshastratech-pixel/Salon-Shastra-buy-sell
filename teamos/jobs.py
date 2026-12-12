@@ -197,6 +197,17 @@ def wa_templates_check(db, payload) -> str:
     return f"{c['approved']} approved, {c['pending']} pending, {c['rejected']} rejected, {c['missing']} missing"
 
 
+@handler("spread_backlog")
+def spread_backlog(db, payload) -> str:
+    """Admin, once after a break: re-plan everyone's overdue calls over the coming working days.
+    payload {"dry": true} only reports the plan."""
+    import json as _json
+    from .domain import backlog
+    r = backlog.spread(db, dry=bool((payload or {}).get("dry")), per_day=int((payload or {}).get("per_day") or 40))
+    return ("PLAN (nothing changed): " if (payload or {}).get("dry") else "Re-planned: ") + _json.dumps(
+        {u: {k: v for k, v in x.items() if k != "per_day"} for u, x in r.items()})
+
+
 @handler("batch_resume")
 def batch_resume(db, payload) -> str:
     from .domain import broadcast as BC
