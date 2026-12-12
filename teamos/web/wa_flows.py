@@ -30,16 +30,23 @@ def _msg(e):
     return " ".join(str(v) for v in e.errors.values()) if isinstance(e.errors, dict) else str(e.errors)
 
 
-@bp.route("/")
+@bp.route("/", methods=["GET", "POST"])
 @require("settings.manage")
 def index():
     db = get_db()
+    from ..domain import routing as RT
+    if request.method == "POST" and request.form.get("action") == "routing":
+        RT.save(db, g.user, request.form)
+        flash("Saved — new WhatsApp leads now go to the people chosen.", "ok")
+        return redirect(url_for("wa_flows.index") + "#routing")
     rows = WF.steps(db)
     by_flow = {k: [r for r in rows if r["flow"] == k] for k in WF.FLOWS}
     return render_template("wa_flows/index.html", by_flow=by_flow, FLOWS=WF.FLOWS, ACTIONS=WF.ACTIONS,
                            SAVE_FIELDS=WF.SAVE_FIELDS,
                            media_count=db.scalar("SELECT COUNT(*) FROM wa_media"), on=WF.enabled(db),
-                           steps_by_key={r["key"]: r for r in rows}, sample=_sample(db))
+                           steps_by_key={r["key"]: r for r in rows}, sample=_sample(db), routing=RT.table(db),
+                           team=db.all("SELECT id, full_name FROM users WHERE is_active = 1 AND role <> 'finance' "
+                                       "ORDER BY full_name"))
 
 
 def _sample(db):

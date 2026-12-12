@@ -283,7 +283,8 @@ def lead_from_whatsapp(db, conv: dict, profile_name: str | None, from_ad: str | 
     existing = find_by_phone(db, conv["phone"])
     if existing:
         return existing["id"]
-    who = pick_counsellor(db)
+    from . import routing
+    who = routing.owner_for(db, "academy") or pick_counsellor(db)
     lid, _created = create_lead(db, None, {
         "full_name": (profile_name or "").strip()[:80] or "WhatsApp enquiry", "phone": conv["phone"],
         "counsellor_id": who, "course_id": course_for_text(db, from_ad, generic=False) if from_ad else None,
@@ -753,9 +754,9 @@ SEMINAR = {"name": "Online Masterclass: Mummy Mask Facial, EMS Microcurrent Fing
                     "Dark Circles Treatment: less dark circles & puffiness, brighter eyes\nLive demo, doubt clearing, "
                     "e-certificate\nStudents get the devices at the best price\nNow ₹499 (regular ₹1,999)",
            "date": "2026-12-15", "time": "14:00",                      # IST
-           "join_link": "https://meet.google.com/xit-pfys-brm",        # only ever sent to people enrolled (paid)
+           "join_link": "https://chat.whatsapp.com/Fcy91DfKUcdIknCIj3QddQ?s=cl&p=a&iam=2",   # the masterclass WhatsApp group: only for people who paid
            "pay_link": "https://payments.cashfree.com/forms/zionseminar"}
-SEMINAR_REMIND_H = (26, 2)         # reminders this many hours before the start
+SEMINAR_REMIND_H = (2,)            # one reminder, 2 hours before the start (with the joining link)
 SEMINAR_THANKS_AFTER_H = 3          # the thank-you goes this long after the start (in working hours)
 
 
@@ -902,6 +903,32 @@ def _seminar_sent(db, lead_id: int, key: str, since: str) -> bool:
     """Was this seminar message already sent to the learner (since the given time)?"""
     return bool(db.scalar("SELECT COUNT(*) FROM activities WHERE entity_type = ? AND entity_id = ? AND at >= ? AND "
                           "body LIKE ?", (ENTITY, lead_id, since, f"%[{key}]%")))
+
+
+def seminar_self_paid(db, lead_id: int) -> tuple[int | None, dict | None]:
+    """They told us on WhatsApp that they paid: a seat in the next session (once), without the confirmation template
+    (the joining link goes as a reply). Returns (enrolment id, session)."""
+    lead = db.one("SELECT * FROM academy_leads WHERE id = ?", (lead_id,)) if lead_id else None
+    b = next_seminar(db, (lead or {}).get("course_id"))
+    if not lead or not b:
+        return None, b
+    have = db.scalar("SELECT id FROM academy_enrolments WHERE lead_id = ? AND batch_id = ? AND status IN "
+                     "('active', 'completed')", (lead_id, b["id"]))
+    if have:
+        return have, b
+    now = now_iso()
+    with db:
+        eid = db.insert("academy_enrolments", {"lead_id": lead_id, "batch_id": b["id"], "student_name": lead["full_name"],
+                                               "joined_on": datetime.now(IST).date().isoformat(),
+                                               "fee_total": db.scalar("SELECT fee_total FROM academy_courses WHERE id = ?",
+                                                                      (b["course_id"],)), "discount": 0,
+                                               "status": "active", "created_by": None, "created_at": now,
+                                               "updated_at": now})
+        db.update("academy_leads", lead_id, {"stage": "enrolled", "batch_id": b["id"], "course_id": b["course_id"],
+                                             "next_follow_up_at": None, "updated_at": now})
+        T.add_activity(db, None, ENTITY, lead_id, "stage_change", f"Seat booked in {b['name']} — they said on "
+                       "WhatsApp that they paid (payment to be checked)")
+    return eid, b
 
 
 def seminar_registered(db, enrolment_id: int) -> bool:

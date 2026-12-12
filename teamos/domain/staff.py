@@ -285,7 +285,8 @@ def from_whatsapp(db, conv: dict, profile_name: str | None, from_ad: str | None 
     existing = find_by_phone(db, conv["phone"])
     if existing:
         return existing["id"]
-    who = pick_recruiter(db)
+    from . import routing
+    who = routing.owner_for(db, "job") or pick_recruiter(db)
     cid, _created = create_candidate(db, None, {
         "full_name": (profile_name or "").strip()[:80] or "WhatsApp job seeker", "phone": conv["phone"],
         "recruiter_id": who, "role_text": from_ad or "", "temperature": "warm",

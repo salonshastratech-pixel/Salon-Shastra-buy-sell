@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Salon requests · WhatsApp enquiries{% endblock %}
+{% block content %}
+{% set kind = f.get('kind') if f.get('kind') in RQ.KINDS else '' %}
+<div class="ph"><div><h1>Salon requests & other enquiries</h1>
+  <div class="sub">From WhatsApp: salons that need staff, salons that want help, ChairPe, and anything else · {{ rows|length }} shown</div></div></div>
+<nav class="chip-tabs" aria-label="Which requests">
+  <a href="{{ url_for('others.requests_list', status=f.get('status')) }}" class="{{ 'on' if not kind }}">All open <b>{{ counts.values()|sum }}</b></a>
+  {% for k, label in RQ.KINDS.items() %}<a href="{{ url_for('others.requests_list', kind=k, status=f.get('status')) }}" class="{{ 'on' if kind == k }}">{{ label }} <b>{{ counts.get(k, 0) }}</b></a>{% endfor %}
+</nav>
+<form class="card filters" method="get">{% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+  <select name="status" aria-label="Status"><option value="open">Open</option>{% for k, l in RQ.STATUSES %}<option value="{{ k }}" {{ 'selected' if f.get('status') == k }}>{{ l }}</option>{% endfor %}<option value="all" {{ 'selected' if f.get('status') == 'all' }}>All</option></select>
+  <select name="owner" aria-label="Owner"><option value="">Everyone</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if f.get('owner') == u.id|string }}>{{ u.full_name }}</option>{% endfor %}</select>
+  <button class="btn">Show</button></form>
+<div class="card flush"><div class="table-wrap"><table class="small">
+  <tr><th>Request</th><th>Type</th><th>Salon / area</th><th>What they need</th><th>Owner</th><th>Status</th><th>Since</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('others.request_detail', rid=r.id) }}">{{ r.full_name }}</a><div class="muted">{{ r.ref_code }} · {{ r.phone_normalized }}</div></td>
+    <td>{{ r.kind_label }}</td><td>{{ r.salon_name or '—' }}{% if r.area %}<div class="muted">{{ r.area }}</div>{% endif %}</td>
+    <td>{{ (r.need or '—')[:120] }}</td><td>{{ r.owner_name or '—' }}</td>
+    <td><span class="badge {{ 'ok' if r.status == 'won' else 'grey' if r.status == 'closed' else 'info' }}">{{ r.status_label }}</span></td>
+    <td>{{ r.created_at|ist('%d %b') }}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">Nothing here yet — these arrive from the WhatsApp menu (“Need staff for my salon”, “Help for my salon”, “ChairPe”, “Something else”).</td></tr>{% endfor %}
+</table></div></div>
+{% endblock %}

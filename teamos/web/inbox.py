@@ -109,6 +109,27 @@ def _panel(conv_id: int | None):
                            wa=messaging.whatsapp_status(current_app.config), **ctx)
 
 
+@bp.route("/approvals", methods=["GET", "POST"])
+@require("settings.manage")
+def approvals():
+    """Marketing messages (Meta charges for them) waiting for an admin: send or drop, one by one or all."""
+    db = get_db()
+    if request.method == "POST":
+        decision = request.form.get("decision")
+        approve = decision in ("approve", "approve_all")
+        ids = [int(x) for x in request.form.getlist("ids") if x.isdigit()]
+        if decision == "approve_all":
+            ids = [a["id"] for a in I.approvals(db)]
+        if not ids:
+            flash("Tick at least one message.", "warn")
+        else:
+            r = I.decide_approvals(db, g.user, ids, approve)
+            flash(f"Sent {r['sent']}" + (f", failed {r['failed']}" if r["failed"] else "") if approve
+                  else f"Dropped {r['rejected']}.", "ok" if not r["failed"] else "warn")
+        return redirect(url_for("inbox.approvals"))
+    return render_template("inbox/approvals.html", rows=I.approvals(db), done=I.approvals(db, "done"))
+
+
 @bp.route("/")
 @require("crm.view")
 def index():

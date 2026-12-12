@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}{{ r.full_name }} · {{ r.kind_label }}{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>{{ r.full_name }}</h1>
+  <div class="sub">{{ r.ref_code }} · {{ r.kind_label }} · {{ r.phone_normalized }} · {{ r.source_detail or r.source or '' }} · since {{ r.created_at|ist }}</div></div>
+  <div class="inline">{% if conv %}<a class="btn" href="{{ url_for('inbox.index', c=conv.id) }}">💬 WhatsApp chat</a>{% endif %}
+    {% if r.phone_normalized %}<a class="btn" href="tel:{{ r.phone_normalized }}">📞 Call</a>{% endif %}
+    <a class="btn" href="{{ url_for('others.requests_list') }}">All requests</a></div></div>
+{% if tasks %}<div class="card small"><strong>Open tasks:</strong> {% for t in tasks %}{{ t.title }} — {{ t.assignee_name }}, due {{ t.due_at|ist }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+<form method="post" class="card form-grid">{{ csrf() }}
+  <div class="field"><label>Name</label><input name="full_name" value="{{ r.full_name }}"></div>
+  <div class="field"><label>Salon name</label><input name="salon_name" value="{{ r.salon_name or '' }}"></div>
+  <div class="field"><label>Area</label><input name="area" value="{{ r.area or '' }}"></div>
+  <div class="field"><label>City</label><input name="city" value="{{ r.city or '' }}"></div>
+  <div class="field"><label>Status</label><select name="status">{% for k, l in RQ.STATUSES %}<option value="{{ k }}" {{ 'selected' if k == r.status }}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field"><label>Owner</label><select name="owner_id">{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == r.owner_id }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+  <div class="field full"><label>What they need</label><textarea name="need" rows="3">{{ r.need or '' }}</textarea></div>
+  <div class="field full"><label>Add a note <span class="small muted">— call outcome, next step</span></label><textarea name="note" rows="2"></textarea></div>
+  <div class="field full"><button class="btn primary">Save</button></div></form>
+<div class="card"><h2>History</h2><ul class="timeline small">{% for a in history %}<li><strong>{{ a.at|ist }}</strong> {{ a.actor_name or 'TeamOS' }} — {{ a.body }}</li>{% else %}<li class="muted">Nothing yet.</li>{% endfor %}</ul></div>
+{% endblock %}

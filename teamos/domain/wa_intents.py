@@ -44,7 +44,14 @@ SYNONYMS = {"parlour": "salon", "parlor": "salon", "saloon": "salon", "spa": "sa
             "seminars": "seminar", "seminor": "seminar", "semina": "seminar", "semenar": "seminar",
             "webinar": "seminar", "workshop": "seminar", "workshops": "seminar", "masterclass": "seminar",
             "mummy": "mummy", "mumy": "mummy", "mummi": "mummy", "micro": "microcurrent",
-            "microcurrents": "microcurrent", "circle": "circles", "darkcircles": "circles"}
+            "microcurrents": "microcurrent", "circle": "circles", "darkcircles": "circles",
+            "staffs": "staff", "worker": "staff", "workers": "staff", "employee": "staff", "employees": "staff",
+            "manpower": "staff", "required": "require", "requirement": "require", "requirements": "require",
+            "chairpay": "chairpe", "chair-pe": "chairpe", "chairpay's": "chairpe", "opportunities": "opportunity",
+            "oppurtunity": "opportunity", "opportunity's": "opportunity", "careers": "career", "admission": "course",
+            "joining": "join", "consulting": "consult", "consultant": "consult", "consultancy": "consult",
+            "grow": "growth", "growing": "growth", "customers": "customer", "clients": "customer",
+            "marketing": "marketing", "promotion": "marketing"}
 
 DEFAULT_INTENTS = [
     ("more_info", "Wants more information (the usual first message from an ad)", None, "step", "menu",
@@ -56,7 +63,7 @@ DEFAULT_INTENTS = [
       "need a partner for my salon", "investor for my salon", "my salon is running in loss", "salon bechna hai",
       "partner chahiye salon ke liye", "naa salon ammali", "how much is my salon worth", "valuation of my salon",
       "exit from my salon business", "salon owner", "i am a salon owner", "owner of a salon", "i have a salon",
-      "my own salon"]),
+      "my own salon", "i want to sell my salon", "sell salon", "salon for sale", "selling my salon", "sell my parlour"]),
     ("franchise", "Asks about franchise / partnership models", "buyer", "deck", "",
      ["franchise details", "salon franchise", "franchise cost", "how to take your franchise", "partnership model",
       "send franchise brochure", "franchise investment and returns", "become a franchise partner"]),
@@ -65,11 +72,11 @@ DEFAULT_INTENTS = [
       "salon business opportunity", "invest in beauty business", "salon kholna hai", "ready made salon for sale",
       "how much investment for salon", "own a salon", "returns on salon investment", "salon konali"]),
     ("is_investor", "Says they are an investor / buyer", "buyer", "category", "buyer",
-     ["investor", "i am an investor", "salon investor", "buyer", "i want to buy", "business investor"]),
+     ["investor", "i am an investor", "salon investor", "buyer", "i want to buy", "business investor", "i want to invest", "invest", "i want to buy a salon", "buy salon", "investment opportunity in salon"]),
     ("academy", "Asks about academy courses", "academy", "category", "academy",
      ["course details", "hair course fees", "beautician course", "makeup course", "academy admission",
       "learn hairdressing", "nail art course", "training with certificate", "course duration and fees",
-      "barber training", "student", "i want to learn", "academy student"]),
+      "barber training", "student", "i want to learn", "academy student", "i want to join the course", "join course", "course fees", "fees for course", "course", "admission details", "hairdressing course", "makeup academy", "beauty course", "makeup course fees", "what is the course fees"]),
     ("seminar", "Wants the seminar / workshop details (Meta ad)", "academy", "step", "seminar_info",
      ["interested in seminar", "i want to join the seminar", "seminar details", "seminar fees", "seminar registration",
       "register for seminar", "join online seminar", "workshop details", "when is the seminar", "seminar date and time",
@@ -79,7 +86,19 @@ DEFAULT_INTENTS = [
     ("job", "Looking for a job in a salon", "job", "category", "job",
      ["job vacancy", "looking for a job", "any openings for stylist", "need work in salon", "hair stylist job",
       "beautician job", "barber job", "salary for stylist", "salon manager job", "naukri chahiye",
-      "job seeker", "looking for work", "stylist"]),
+      "job seeker", "looking for work", "stylist", "i want job", "job", "job opportunity", "opportunity", "any opportunity for me", "work opportunity", "career in salon", "are you hiring", "i need a job", "job for me", "vacancy for beautician", "looking for opportunity", "job in salon"]),
+    ("hire", "Salon needs staff (hiring)", "hire", "category", "hire",
+     ["i need staff", "need staff for my salon", "staff", "staff required", "staff requirement", "salon staff",
+      "need stylist for my salon", "need beautician for my salon", "hiring staff for my salon",
+      "we need workers in our salon", "looking for staff", "hiring staff", "we are hiring staff", "need hair stylist for salon", "manpower for salon",
+      "send me staff", "staff for parlour", "need barber for my shop", "recruit staff"]),
+    ("salon_help", "Salon owner wants help to run / grow the salon", "salon_help", "category", "salon_help",
+     ["help for my salon", "need help with my salon", "salon consulting", "grow my salon", "salon growth",
+      "increase customers in my salon", "salon marketing", "my salon is not running well", "salon business help",
+      "improve my salon business", "salon consultant", "need customers for my salon", "help salon owners"]),
+    ("chairpe", "ChairPe", "chairpe", "category", "chairpe",
+     ["chairpe", "chair pe", "about chairpe", "chairpe details", "chairpe app", "rent a chair in salon",
+      "chair rental", "salon chair on rent", "chair pe details"]),
     ("call_me", "Wants a call", None, "callback", "",
      ["call me", "please call me", "call me back", "can you call", "contact me", "talk to someone",
       "speak to your team", "give me a call", "phone me"]),
@@ -333,7 +352,7 @@ def remove_ad_route(db, actor, route_id: int) -> None:
 def _top_up(db) -> None:
     """Built-in sample sentences added in an update reach intents that already exist (nothing is removed, an admin's
     own sentences stay). Runs once per update."""
-    marker = "intents_topup_v5"
+    marker = "intents_topup_v6"
     if db.scalar("SELECT key FROM automation_settings WHERE key = ?", (marker,)):
         return
     with db:

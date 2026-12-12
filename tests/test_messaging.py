@@ -85,7 +85,10 @@ def test_uat30_service_consent_does_not_allow_marketing(app, db):
         send_tmpl(app, db, "buyer@t.test", b, "market_update", {"area": "Kondapur"})
     assert "no marketing consent" in str(e.value)
     consent(db, b, "marketing")
-    assert send_tmpl(app, db, "buyer@t.test", b, "market_update", {"area": "Kondapur"})["status"] == "provider_accepted"
+    with pytest.raises(I.ValidationError) as e:          # marketing from a team member waits for an admin
+        send_tmpl(app, db, "buyer@t.test", b, "market_update", {"area": "Kondapur"})
+    assert "admin approval" in str(e.value)
+    assert send_tmpl(app, db, "admin@t.test", b, "market_update", {"area": "Kondapur"}, ack=True)["status"] == "provider_accepted"
 
 
 # -- UAT-23 / UAT-43 ---------------------------------------------------------------------------------

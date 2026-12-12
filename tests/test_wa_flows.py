@@ -52,8 +52,8 @@ def test_unknown_number_chooses_investor_and_gets_the_menu_with_advisor(flows, d
     _hook(flows, db, _msg("919300440001", "w1", "Hi"))
     out = _out(db, "919300440001")
     assert out[0]["template_key"] == "flow:start" and "Which" not in out[0]["body"][:0]
-    assert "I own a salon | I want to invest / own a salon | Academy courses | Job in a salon" in out[0]["body"]
-    _hook(flows, db, _msg("919300440001", "w2", reply={"id": "f:start:1", "title": "I want to invest / own a salon"}))
+    assert "Sell my salon / partner | Invest in / buy a salon | Academy courses | Looking for a job" in out[0]["body"]
+    _hook(flows, db, _msg("919300440001", "w2", reply={"id": "f:start:1", "title": "Invest in / buy a salon"}))
     opp = db.one("SELECT o.* FROM opportunities o JOIN contacts c ON c.id = o.contact_id WHERE c.phone_normalized = ?",
                  ("+919300440001",))
     assert opp and opp["kind"] == "buyer" and opp["source"] == "whatsapp"

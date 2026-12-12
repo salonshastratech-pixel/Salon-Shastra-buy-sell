@@ -61,6 +61,7 @@ MODULES = [
         ("+ New candidate", "staff.new", {}, "crm.create"),
     ]},
     {"key": "others", "label": "Others", "icon": "inbox", "pages": [
+        ("Salon requests (WhatsApp)", "others.requests_list", {}, "crm.view"),
         ("Old inquiries", "others.index", {}, "crm.view"),
     ]},
     {"key": "deals", "label": "Matching & deals", "icon": "link", "pages": [
@@ -71,6 +72,7 @@ MODULES = [
         ("Home", "whatsapp.home", {}, "crm.view"),
         ("Chats", "inbox.index", {}, "crm.view"),
         ("Send to many", "inbox.batches", {}, "crm.view"),
+        ("Marketing approvals", "inbox.approvals", {}, "settings.manage"),
         ("Auto-replies", "wa_flows.index", {}, "settings.manage"),
         ("Message wording", "admin.templates", {}, "settings.manage"),
         ("Settings", "admin.whatsapp", {}, "settings.manage"),
@@ -120,7 +122,7 @@ ENDPOINT_MODULE = {
 }
 # detail pages: where "up" goes when there is no earlier page to return to
 PARENT = {
-    "others.detail": "others.index", "others.new": "others.index",
+    "others.detail": "others.index", "others.new": "others.index", "others.request_detail": "others.requests_list",
     "academy.lead": "academy.leads", "academy.new": "academy.leads", "academy.batch": "academy.courses",
     "wa_flows.edit": "wa_flows.index", "wa_flows.smart": "wa_flows.index", "wa_flows.media": "wa_flows.index",
     "staff.candidate": "staff.candidates", "staff.new": "staff.candidates", "staff.opening": "staff.openings",

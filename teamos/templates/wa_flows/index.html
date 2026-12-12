@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% from "macros.html" import csrf %}
 {% block title %}Auto-replies · WhatsApp{% endblock %}
 {% block content %}
 <div class="ph"><div><h1>Auto-replies</h1>
@@ -10,6 +10,14 @@
 <div class="card small"><strong>How a conversation runs:</strong> a new number gets <em>Which category?</em> → their tap creates the lead in the right place (with an owner and a first call in 10 minutes) and opens that category's menu.
 Known people who write <em>hi / menu</em> get their menu; <em>yes / call me</em> books a call-back and alerts the owner; <em>not interested</em> gets a polite close and a task for the owner; outside 9 am – 9 pm the after-hours message answers. Anything else waits for the team in Conversations.
 {name}, {advisor} and {phone} are filled in for each person.</div>
+
+<form method="post" class="card" id="routing">{{ csrf() }}<input type="hidden" name="action" value="routing">
+  <h2>Who gets new WhatsApp leads</h2>
+  <p class="small muted">Each new lead from WhatsApp goes to the person set for its topic, with a call task within 10 minutes. If they are marked away or on leave, the usual sharing takes over.</p>
+  <div class="form-grid">{% for r in routing %}
+    <div class="field"><label>{{ r.label }}</label><select name="route_{{ r.topic }}">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == r.user_id }}>{{ u.full_name }}</option>{% endfor %}</select></div>{% endfor %}
+  </div>
+  <button class="btn primary">Save</button></form>
 
 {% for flow, label in FLOWS.items() %}{% if by_flow[flow] %}
 <h2 class="section-h">{{ label }}</h2>

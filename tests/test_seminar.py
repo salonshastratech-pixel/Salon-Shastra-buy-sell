@@ -34,7 +34,7 @@ def test_the_masterclass_comes_with_its_cashfree_link(app, db):
     assert A.next_seminar(db)["pay_link"] == "https://payments.cashfree.com/forms/zionseminar"
     rows = db.all("SELECT * FROM academy_batches WHERE course_id = ?", (cid,))
     assert len(rows) == 1 and rows[0]["start_date"] == "2026-12-15" and rows[0]["starts_at"] == "2026-12-15T08:30:00Z"
-    assert rows[0]["join_link"] == "https://meet.google.com/xit-pfys-brm"
+    assert rows[0]["join_link"].startswith("https://chat.whatsapp.com/Fcy91DfKUcdIknCIj3QddQ")
     db.execute("UPDATE academy_batches SET start_date = REPLACE(start_date, '2026', '2030'), "
                "starts_at = REPLACE(starts_at, '2026', '2030')")                        # always in the future
     assert A.seminar_dates(db) == "Sun 15 Dec, 02:00 PM"
@@ -67,20 +67,39 @@ def test_the_meeting_link_never_goes_in_public_replies(wa, db):
     p.tap("seminar_info", "Ask a question")
     p.tap("seminar_faq", "Date & time")
     p.tap("seminar_time", "Register now")
-    assert not [m for m in p.inbox() if "meet.google.com" in (m["body"] or "")]
+    assert not [m for m in p.inbox() if "chat.whatsapp.com" in (m["body"] or "")]
 
 
-def test_register_now_sends_the_payment_link_and_a_task(wa, db):
-    _seminar(wa, db, pay="https://payments.example.test/masterclass")
+def test_register_now_sends_the_link_asks_if_paid_and_yes_sends_the_joining_link(wa, db):
+    _seminar(wa, db, pay="https://payments.example.test/masterclass", join="https://meet.example.test/abc")
     p = Phone(wa, db, "919300660002", "Divya")
     first = p.say("I want to join the mummy mask seminar")
     assert "Register & pay:* https://payments.example.test/masterclass" in first["body"]
-    got = p.tap("seminar_info", "Register now")
-    assert got["template_key"] == "flow:text" and "https://payments.example.test/masterclass" in got["body"]
+    assert [o["label"] for o in WF.step(db, "seminar_info")["opts"]] == ["Register now", "Ask a question"]   # no call
+    asked = p.tap("seminar_info", "Register now")
+    assert asked["template_key"] == "flow:seminar_paid_q"
+    assert any("https://payments.example.test/masterclass" in (m["body"] or "") for m in p.inbox()
+               if m["template_key"] == "flow:text")
+    assert not [m for m in p.inbox() if "meet.example.test" in (m["body"] or "")]     # not before they pay
+    later = p.tap("seminar_paid_q", "Not yet")
+    assert "https://payments.example.test/masterclass" in later["body"]
+    got = p.tap("seminar_pay_later", "Yes, I've paid")
+    assert "https://meet.example.test/abc" in got["body"] and "WhatsApp group" in got["body"]
     lead = _lead(db, "919300660002")
-    assert lead["temperature"] == "hot"
+    assert lead["stage"] == "enrolled"
+    assert db.scalar("SELECT COUNT(*) FROM academy_enrolments WHERE lead_id = ? AND status = 'active'",
+                     (lead["id"],)) == 1
     assert db.scalar("SELECT COUNT(*) FROM tasks WHERE entity_type = 'academy_lead' AND entity_id = ? AND title LIKE "
-                     "'Seminar: payment link sent%'", (lead["id"],)) == 1
+                     "'Seminar: says they paid%'", (lead["id"],)) == 1
+
+
+def test_typing_paid_works_like_the_button(wa, db):
+    _seminar(wa, db, pay="https://payments.example.test/m", join="https://meet.example.test/xyz")
+    p = Phone(wa, db, "919300660009", "Kavya")
+    p.say("seminar")
+    p.tap("seminar_info", "Register now")
+    got = p.say("payment done")
+    assert "https://meet.example.test/xyz" in got["body"]
 
 
 def test_register_now_without_a_link_books_a_call_back(wa, db):
@@ -102,25 +121,26 @@ def test_paying_for_the_seminar_confirms_the_seat_on_whatsapp(wa, db, login):
     assert out and "11:00 AM" in out[0]["body"] and "confirmed" in out[0]["body"]
 
 
-def test_reminders_carry_the_joining_link_and_the_thank_you_follows(wa, db, login):
+def test_reminders_carry_the_joining_link_and_the_thank_you_follows(wa, db, login, monkeypatch):
+    monkeypatch.setattr("teamos.domain.automations.quiet_now", lambda *a, **k: False)
     cid, bid = _seminar(wa, db, days=3, join="https://meet.example.test/abc")
     p = Phone(wa, db, "919300660005", "Meera")
     p.say("seminar")
     lead = _lead(db, "919300660005")
     login("admin@t.test").post(f"/academy/leads/{lead['id']}", {"action": "enrol", "batch_id": str(bid),
                                                                  "amount": "499", "mode": "upi"})
-    start = now_utc() + timedelta(hours=25)            # the session is tomorrow: the day-before reminder
+    start = now_utc() + timedelta(hours=25)            # tomorrow: no reminder yet (only the 2-hour one)
+    db.execute("UPDATE academy_batches SET starts_at = ?, start_date = ? WHERE id = ?",
+               (to_iso(start), start.astimezone(IST).date().isoformat(), bid))
+    assert "seminar reminders 0" in A.seminar_nudges(db)
+    db.execute("UPDATE messages SET created_at = ? WHERE direction = 'out'", (to_iso(now_utc() - timedelta(hours=25)),))
+    start = now_utc() + timedelta(hours=1, minutes=30)   # 2 hours before: the reminder with the link
     db.execute("UPDATE academy_batches SET starts_at = ?, start_date = ? WHERE id = ?",
                (to_iso(start), start.astimezone(IST).date().isoformat(), bid))
     assert "seminar reminders 1" in A.seminar_nudges(db)
     assert "seminar reminders 0" in A.seminar_nudges(db)            # never twice
     rem = [m for m in p.inbox() if m["template_key"] == "seminar_reminder_direct"]
     assert rem and "https://meet.example.test/abc" in rem[0]["body"]
-    db.execute("UPDATE messages SET created_at = ? WHERE template_key = 'seminar_reminder_direct'",
-               (to_iso(now_utc() - timedelta(hours=23)),))       # the day-before one went out yesterday
-    start = now_utc() + timedelta(hours=1)               # 2 hours before: the second reminder
-    db.execute("UPDATE academy_batches SET starts_at = ? WHERE id = ?", (to_iso(start), bid))
-    assert "seminar reminders 1" in A.seminar_nudges(db)
     db.execute("UPDATE messages SET created_at = ? WHERE direction = 'out'", (to_iso(now_utc() - timedelta(hours=25)),))
     start = now_utc() - timedelta(hours=4)               # after the class (next day): the thank-you
     db.execute("UPDATE academy_batches SET starts_at = ? WHERE id = ?", (to_iso(start), bid))
@@ -130,15 +150,16 @@ def test_reminders_carry_the_joining_link_and_the_thank_you_follows(wa, db, logi
                      "'%offer the devices%'", (lead["id"],)) == 1
 
 
-def test_a_missing_joining_link_is_flagged_not_sent_without_it(wa, db, login):
+def test_a_missing_joining_link_is_flagged_not_sent_without_it(wa, db, login, monkeypatch):
+    monkeypatch.setattr("teamos.domain.automations.quiet_now", lambda *a, **k: False)
     cid, bid = _seminar(wa, db, days=3)
     p = Phone(wa, db, "919300660006", "Lata")
     p.say("seminar")
     lead = _lead(db, "919300660006")
     login("admin@t.test").post(f"/academy/leads/{lead['id']}", {"action": "enrol", "batch_id": str(bid),
                                                                  "amount": "499", "mode": "upi"})
-    start = now_utc() + timedelta(hours=25)
-    db.execute("UPDATE academy_batches SET starts_at = ?, start_date = ? WHERE id = ?",
+    start = now_utc() + timedelta(hours=1, minutes=30)
+    db.execute("UPDATE academy_batches SET starts_at = ?, start_date = ?, join_link = NULL WHERE id = ?",
                (to_iso(start), start.astimezone(IST).date().isoformat(), bid))
     assert "missing links flagged 1" in A.seminar_nudges(db)
     assert not [m for m in p.inbox() if m["template_key"] == "seminar_reminder_direct"]

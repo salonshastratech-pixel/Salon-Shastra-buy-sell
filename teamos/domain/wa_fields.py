@@ -61,6 +61,9 @@ def save(db, opp: dict | None, inq: dict | None, field: str, answer: str, owner:
         return _academy(db, inq, field, answer)
     if inq and inq.get("_entity") == "staff_candidate":
         return _staff(db, inq, field, answer)
+    if inq and inq.get("_entity") == "service_request":
+        from . import requests as RQ
+        return RQ.save_field(db, inq, field, answer)
     if inq:
         return _inquiry(db, inq, field, answer)
     return []

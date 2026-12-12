@@ -273,7 +273,7 @@ def _ago(iso):
 def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, template_key: str | None = None,
          variables: dict | None = None, text: str | None = None, stored_variables: dict | None = None,
          invitation_id: int | None = None, batch_id: int | None = None, acknowledge: bool = False,
-         system: bool = False) -> dict:
+         system: bool = False, approved: bool = False) -> dict:
     """Send one WhatsApp message through the active provider. Returns the stored message row.
 
     `variables` go to the provider; `stored_variables` (if given) replace them in the stored copy, so secret links
@@ -317,6 +317,13 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
         raise ValidationError({"send": "Not sent: " + "; ".join(blocks) + "."})
     if warns and not acknowledge and not system:
         raise CollisionWarning("Heads-up: " + "; ".join(warns) + ". Send anyway?")
+    if t is not None and is_marketing(t) and not approved and not batch_id and (
+            system or not (actor and user_can(db, actor, "settings.manage"))):
+        # Meta charges for marketing messages: they wait for an admin (a bulk batch is approved as a whole)
+        held = hold_for_approval(db, actor, contact_id, opportunity_id, template_key, variables, stored,
+                                 "automatic" if system else None)
+        raise ValidationError({"send": "Waiting for admin approval — this is a marketing message (Meta charges for "
+                                       "it)." + ("" if held else " It is already in the approval list.")})
     prov = messaging.provider(cfg)
     now = now_iso()
     nid = sender_number(db, actor, conv, free_text=text is not None)
@@ -909,12 +916,15 @@ def batch_preview(db, batch_id: int, limit: int = 100) -> list[dict]:
 
 
 def approve_batch(db, actor, batch_id: int) -> None:
-    """Bulk outreach needs a reviewer (team lead / admin); the creator cannot approve their own batch."""
+    """Bulk outreach needs a reviewer (team lead / admin); the creator cannot approve their own batch. A marketing
+    batch (Meta charges for every message) needs an admin."""
     if not user_can(db, actor, "crm.assign"):
         raise PermissionDenied("crm.assign")
     b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
     if not b or b["status"] != "draft":
         raise ValidationError("Only a draft batch can be approved.")
+    if is_marketing(template(db, b.get("template_key"))) and not user_can(db, actor, "settings.manage"):
+        raise ValidationError("This is a marketing message (Meta charges for it): only an admin can approve it.")
     if b["created_by"] == actor["id"] and not user_can(db, actor, "settings.manage"):
         raise ValidationError("Someone other than the creator must approve a batch.")
     from . import broadcast as BC
@@ -1039,3 +1049,84 @@ def resume_batches(db) -> str:
             r = run_batch(db, b["id"], budget=3000)
             done.append(f"#{b['id']} {r.get('state')} ({r.get('sent', 0)} sent)")
     return "; ".join(done) or "nothing to resume"
+
+
+# -- marketing messages wait for an admin -----------------------------------------------------------------------
+APPROVAL_DAYS = 3        # a marketing message nobody approved in this time is dropped (it would be stale)
+
+
+def is_marketing(t: dict | None) -> bool:
+    """Meta bills / limits it as marketing (its category from Meta, else ours)."""
+    if not t:
+        return False
+    return (t.get("meta_category") or "").upper() == "MARKETING" or t.get("category") == "marketing"
+
+
+def hold_for_approval(db, actor, contact_id, opportunity_id, template_key, variables, preview, why=None) -> bool:
+    """Queue a marketing message for an admin. False when the same one is already waiting."""
+    if db.scalar("SELECT id FROM message_approvals WHERE contact_id = ? AND template_key = ? AND (status = 'pending' "
+                 "OR (status IN ('rejected', 'expired') AND created_at >= ?))",
+                 (contact_id, template_key, to_iso(now_utc() - timedelta(days=7)))):
+        return False             # already waiting, or an admin said no recently: the automatic trigger does not re-ask
+    db.insert("message_approvals", {"contact_id": contact_id, "opportunity_id": opportunity_id,
+                                    "template_key": template_key, "variables": json.dumps(variables or {}),
+                                    "preview": (preview or "")[:2000], "requested_by": actor["id"] if actor else None,
+                                    "sender_id": actor["id"] if actor else None,
+                                    "why": why or (f"Sent by {actor['full_name']}" if actor else "automatic"),
+                                    "status": "pending", "created_at": now_iso()})
+    since = to_iso(now_utc() - timedelta(hours=3))
+    n = db.scalar("SELECT COUNT(*) FROM message_approvals WHERE status = 'pending'")
+    for u in db.all("SELECT id FROM users WHERE role = 'super_admin' AND is_active = 1"):
+        if not db.scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND link = '/inbox/approvals' AND "
+                         "created_at >= ?", (u["id"], since)):
+            T.notify(db, u["id"], "system", f"{n} marketing WhatsApp message(s) waiting for your approval",
+                     "/inbox/approvals")
+    return True
+
+
+def approvals(db, status: str = "pending") -> list[dict]:
+    db.execute("UPDATE message_approvals SET status = 'expired' WHERE status = 'pending' AND created_at < ?",
+               (to_iso(now_utc() - timedelta(days=APPROVAL_DAYS)),))
+    return db.all("SELECT a.*, c.full_name AS contact_name, c.phone_normalized, t.name AS template_name, "
+                  "u.full_name AS sender_name, d.full_name AS decided_name FROM message_approvals a JOIN contacts c ON "
+                  "c.id = a.contact_id LEFT JOIN message_templates t ON t.key = a.template_key LEFT JOIN users u ON "
+                  "u.id = a.sender_id LEFT JOIN users d ON d.id = a.decided_by WHERE a.status = ? ORDER BY a.id DESC "
+                  "LIMIT 300" if status == "pending" else
+                  "SELECT a.*, c.full_name AS contact_name, c.phone_normalized, t.name AS template_name, "
+                  "u.full_name AS sender_name, d.full_name AS decided_name FROM message_approvals a JOIN contacts c ON "
+                  "c.id = a.contact_id LEFT JOIN message_templates t ON t.key = a.template_key LEFT JOIN users u ON "
+                  "u.id = a.sender_id LEFT JOIN users d ON d.id = a.decided_by WHERE a.status <> 'pending' ORDER BY "
+                  "a.decided_at DESC, a.id DESC LIMIT 100", (status,) if status == "pending" else ())
+
+
+def decide_approvals(db, actor, ids: list[int], approve: bool) -> dict:
+    """Send (approve) or drop (reject) waiting marketing messages. Admins only."""
+    if not user_can(db, actor, "settings.manage"):
+        raise PermissionDenied("settings.manage")
+    out = {"sent": 0, "failed": 0, "rejected": 0}
+    for aid in ids:
+        a = db.one("SELECT * FROM message_approvals WHERE id = ? AND status = 'pending'", (aid,))
+        if not a:
+            continue
+        upd = {"decided_by": actor["id"], "decided_at": now_iso()}
+        if not approve:
+            db.update("message_approvals", aid, {**upd, "status": "rejected"})
+            out["rejected"] += 1
+            continue
+        sender = db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (a["sender_id"],)) if a["sender_id"] \
+            else None
+        try:
+            m = send(db, sender or actor, contact_id=a["contact_id"], opportunity_id=a["opportunity_id"],
+                     template_key=a["template_key"], variables=json.loads(a["variables"] or "{}"), system=True,
+                     approved=True)
+            db.update("message_approvals", aid, {**upd, "status": "sent" if m["status"] != "failed" else "failed",
+                                                 "message_id": m["id"], "error": m.get("error")})
+            out["sent" if m["status"] != "failed" else "failed"] += 1
+        except (ValidationError, PermissionDenied) as e:
+            msg = " ".join(str(x) for x in e.errors.values()) if isinstance(getattr(e, "errors", None), dict) \
+                else str(e)
+            db.update("message_approvals", aid, {**upd, "status": "failed", "error": msg[:300]})
+            out["failed"] += 1
+    audit.record(db, actor["id"], "message.approvals", "message_approval", None, {"ids": ids, "approve": approve,
+                                                                                  **out})
+    return out

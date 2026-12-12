@@ -63,8 +63,9 @@ def on_inbound(db, phone: str, text: str, referral: dict | None, profile_name: s
 def create_from_chat(db, phone: str, kind: str, profile_name: str | None, conv_id: int | None, detail: str,
                      at: str | None = None) -> dict | None:
     """Make a salon-owner or buyer lead for a WhatsApp number (shared in turn, first call in 10 minutes)."""
+    from . import routing
     from .progress import round_robin
-    owner = round_robin(db, kind)
+    owner = routing.owner_for(db, kind) or round_robin(db, kind)      # the person set for WhatsApp leads, if in
     actor = db.one("SELECT * FROM users WHERE role = 'super_admin' AND is_active = 1 ORDER BY id LIMIT 1")
     if not actor or not owner:
         return None

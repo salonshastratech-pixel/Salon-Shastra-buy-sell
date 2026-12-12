@@ -96,3 +96,39 @@ def send_form(iid):
                    f"Sent the {Q.PUBLIC_META[inq['kind']]['label']} form on WhatsApp")
     digits = "".join(ch for ch in (inq.get("alt_phone") or inq.get("phone_normalized") or "") if ch.isdigit())
     return redirect(f"https://wa.me/{digits}?text={quote(text)}" if digits else f"https://wa.me/?text={quote(text)}")
+
+
+# -- service requests from WhatsApp: salons that need staff, salon help, ChairPe, anything else -----------------
+@bp.route("/requests")
+@require("crm.view")
+def requests_list():
+    from ..domain import requests as RQ
+    db = get_db()
+    return render_template("others/requests.html", rows=RQ.search(db, request.args), f=request.args, RQ=RQ,
+                           counts=RQ.counts(db), users=_team(db))
+
+
+@bp.route("/requests/<int:rid>", methods=["GET", "POST"])
+@require("crm.view")
+def request_detail(rid):
+    from ..domain import requests as RQ
+    db = get_db()
+    r = RQ.load(db, rid)
+    if not r:
+        abort(404)
+    if request.method == "POST":
+        try:
+            RQ.update(db, g.user, rid, request.form)
+            flash("Saved.", "ok")
+        except ValidationError as e:
+            flash(" ".join(str(v) for v in e.errors.values()) if isinstance(e.errors, dict) else str(e.errors), "error")
+        except PermissionDenied:
+            abort(403)
+        return redirect(url_for("others.request_detail", rid=rid))
+    conv = db.one("SELECT id FROM conversations WHERE phone = ?", (r["phone_normalized"],)) if r["phone_normalized"] \
+        else None
+    tasks = db.all("SELECT t.*, u.full_name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id "
+                   "WHERE t.entity_type = ? AND t.entity_id = ? AND t.status = 'open' ORDER BY t.due_at",
+                   (RQ.ENTITY, rid))
+    return render_template("others/request.html", r=r, RQ=RQ, history=RQ.timeline(db, rid), users=_team(db),
+                           conv=conv, tasks=tasks)

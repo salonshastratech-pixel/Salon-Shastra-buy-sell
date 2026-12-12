@@ -93,7 +93,7 @@ def _notes(db, opp_id):
 def test_stranger_becomes_an_investor_lead_and_shares_requirements_in_whatsapp(wa, db):
     ravi = Phone(wa, db, "919300550001", "Ravi Kumar")
     assert ravi.say("Hi").get("template_key") == "flow:start"
-    menu = ravi.tap("start", "I want to invest / own a salon")
+    menu = ravi.tap("start", "Invest in / buy a salon")
     assert menu["template_key"] == "flow:buyer_menu" and "Share requirements" in menu["body"]
     opp = _opp_of(db, "919300550001")
     assert opp["kind"] == "buyer" and opp["source"] == "whatsapp" and opp["full_name"] == "Ravi Kumar"
@@ -129,7 +129,7 @@ def test_stranger_becomes_an_investor_lead_and_shares_requirements_in_whatsapp(w
 def test_salon_owner_shares_salon_details_and_placeholders_are_filled(wa, db):
     asha = Phone(wa, db, "919300550002", "Asha")
     asha.say("hello")
-    asha.tap("start", "I own a salon")
+    asha.tap("start", "Sell my salon / partner")
     assert asha.tap("seller_menu", "Share salon details")["template_key"] == "flow:seller_q_salon"
     asha.say("Glow Unisex Salon")
     asha.say("Kondapur, Hyderabad")
@@ -161,7 +161,7 @@ def test_existing_data_is_never_overwritten_by_an_answer(wa, db):
 def test_job_seeker_answers_go_on_the_staff_candidate(wa, db):
     raj = Phone(wa, db, "919300550004", "Raj")
     raj.say("hi")
-    raj.tap("start", "Job in a salon")
+    raj.tap("start", "Looking for a job")
     assert raj.tap("job_menu", "Quick details")["template_key"] == "flow:job_q_role"
     raj.say("Men's barber")
     assert raj.say("5 years, Ameerpet")["template_key"] == "flow:details_thanks"
@@ -173,7 +173,7 @@ def test_job_seeker_answers_go_on_the_staff_candidate(wa, db):
 def test_stop_in_the_middle_of_a_flow_stops_everything(wa, db):
     p = Phone(wa, db, "919300550005", "Kiran")
     p.say("hi")
-    p.tap("start", "I want to invest / own a salon")
+    p.tap("start", "Invest in / buy a salon")
     p.tap("buyer_menu", "Share requirements")
     p.say("STOP")
     n = len(p.inbox())
@@ -186,7 +186,7 @@ def test_stop_in_the_middle_of_a_flow_stops_everything(wa, db):
 def test_an_old_question_is_not_answered_a_day_later(wa, db):
     p = Phone(wa, db, "919300550006", "Meena")
     p.say("hi")
-    p.tap("start", "I want to invest / own a salon")
+    p.tap("start", "Invest in / buy a salon")
     p.tap("buyer_menu", "Share requirements")
     db.execute("UPDATE conversations SET flow_at = ? WHERE phone = '+919300550006'",
                (to_iso(now_utc() - timedelta(hours=30)),))
@@ -279,14 +279,15 @@ def test_seminar_ad_lead_gets_the_seminar_details_and_lands_in_the_academy(wa, d
     assert "78939 30002" in got["body"] and "Register now" in got["body"]
     lead = db.one("SELECT * FROM academy_leads WHERE phone_normalized = '+919300550091'")
     assert lead, "the seminar enquiry becomes an Academy lead"
-    paid = meena.tap("seminar_info", "Register now")               # the Cashfree payment link
-    assert paid["template_key"] == "flow:text" and "payments.cashfree.com/forms/zionseminar" in paid["body"]
+    asked = meena.tap("seminar_info", "Register now")              # the Cashfree payment link, then "paid?"
+    assert asked["template_key"] == "flow:seminar_paid_q"
+    assert any("payments.cashfree.com/forms/zionseminar" in (m["body"] or "") for m in meena.inbox())
 
 
 def test_more_info_strangers_can_pick_the_seminar_from_the_first_menu(wa, db):
     ravi = Phone(wa, db, "919300550092", "Ravi")
     assert ravi.say("Can I get more info on this?")["template_key"] == "flow:start"
-    assert WF.step(db, "start")["opts"][-1]["label"] == "Seminar & workshops"
+    assert WF.step(db, "start")["opts"][4]["label"] == "Seminar & workshops"
     assert ravi.tap("start", "Seminar & workshops")["template_key"] == "flow:seminar_info"
     assert db.scalar("SELECT COUNT(*) FROM academy_leads WHERE phone_normalized = '+919300550092'") == 1
 

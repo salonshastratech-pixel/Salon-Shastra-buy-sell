@@ -35,12 +35,16 @@ MAX_AUTO_PER_HOUR = 12                # a loop with another business's bot is st
 
 AUTOMATION = "wa_flows"
 FLOWS = {"start": "First message (unknown number)", "seller": "Salon owners", "buyer": "Investors / buyers",
-         "academy": "Academy", "job": "Job seekers", "general": "Everyone"}
-CATEGORY_MENU = {"seller": "seller_menu", "buyer": "buyer_menu", "academy": "academy_menu", "job": "job_menu"}
+         "academy": "Academy", "job": "Job seekers", "hire": "Salons that need staff", "salon_help": "Help for salons",
+         "chairpe": "ChairPe", "other": "Something else", "general": "Everyone"}
+CATEGORY_MENU = {"seller": "seller_menu", "buyer": "buyer_menu", "academy": "academy_menu", "job": "job_menu",
+                 "hire": "hire_menu", "salon_help": "salon_help_menu", "chairpe": "chairpe_menu", "other": "other_q"}
+REQUEST_KINDS = ("hire", "salon_help", "chairpe", "other")     # service requests (requests.py)
 ACTIONS = {"step": "Open another step", "category": "Choose category (creates the lead)",
            "form": "Send their form link", "deck": "Send the Franchise & Partnership Models (investors)",
            "callback": "Book a call-back with their advisor", "advisor": "Show their advisor's number",
-           "url": "Send a web link", "register": "Seminar: send the payment link (or book a call-back)"}
+           "url": "Send a web link", "register": "Seminar: send the payment link, then ask if they paid",
+           "paid": "Seminar: they paid — book the seat and send the WhatsApp group link"}
 MENU_WORDS = {"hi", "hii", "hiii", "hello", "hey", "menu", "start over", "info", "details", "help", "options",
               "namaste", "hai", "helo", "restart", "start", "main menu", "start again"}
 NOT_INTERESTED = {"not interested", "no thanks", "no thank you", "not now", "no", "not intrested", "dont call",
@@ -57,12 +61,16 @@ EXT = {"image/jpeg": ".jpg", "image/png": ".png", "video/mp4": ".mp4", "video/3g
        "audio/mp4": ".m4a", "audio/aac": ".aac", "audio/ogg": ".ogg", "audio/amr": ".amr", "application/pdf": ".pdf"}
 
 DEFAULT_STEPS = [
-    ("start", "start", "Which category?", "Hello {name} 👋 Welcome to *Salon Shastra* — India's salon business "
-     "exchange.\n\nWe help salon owners sell or find partners, investors own profitable salons, and people build a "
-     "career in beauty.\n\nWhat brings you here?", "list", "Choose",
-     [("I own a salon", "category", "seller"), ("I want to invest / own a salon", "category", "buyer"),
-      ("Academy courses", "category", "academy"), ("Job in a salon", "category", "job"),
-      ("Seminar & workshops", "step", "seminar_info")]),     # added last: menus already sent keep their order
+    # the first menu. Rows keep their positions (a menu already on someone's phone still answers right): new rows
+    # are only ever added at the end.
+    ("start", "start", "Which category?", "Hello {name} 👋 Welcome to *Salon Shastra* — everything for the salon "
+     "business.\n\nWe help salon owners sell, find partners and hire staff, investors own profitable salons, and "
+     "people build a career in beauty.\n\n*What are you looking for?* Tap *Choose* 👇", "list", "Choose",
+     [("Sell my salon / partner", "category", "seller"), ("Invest in / buy a salon", "category", "buyer"),
+      ("Academy courses", "category", "academy"), ("Looking for a job", "category", "job"),
+      ("Seminar & workshops", "step", "seminar_info"), ("Need staff for my salon", "category", "hire"),
+      ("Help for my salon", "category", "salon_help"), ("ChairPe", "category", "chairpe"),
+      ("Something else", "category", "other")]),
     ("seller_menu", "seller", "Salon owner menu", "Great to meet you, {name}! 💈\n\nWe help salon owners *sell "
      "confidentially*, *bring in a partner* and get a *free valuation* — your salon's name is never shared without your "
      "approval.\n\nYour advisor is *{advisor}* ({phone}). How can we help?", "buttons", None,
@@ -102,15 +110,21 @@ DEFAULT_STEPS = [
      "✅ Live step-by-step demo · professional techniques · live doubt clearing · *e-certificate*\n"
      "🎁 Students get the Mummy Mask, EMS device & Dark Circles device at the best price in the market\n\n"
      "{seminar_register}📞 Registration help: *78939 30002*\n⏳ Limited seats — tap *Register now*.", "buttons", None,
-     [("Register now", "register", ""), ("Ask a question", "step", "seminar_faq"), ("Call me", "callback", "")]),
+     [("Register now", "register", ""), ("Ask a question", "step", "seminar_faq")]),
+    # after the payment link: did they pay? Yes → the joining link at once (a counsellor checks the payment)
+    ("seminar_paid_q", "academy", "Seminar: paid?", "Once you have paid, tap *Yes, I've paid* 👇 and we will send your "
+     "WhatsApp group link here.", "buttons", None, [("Yes, I've paid", "paid", ""), ("Not yet", "step", "seminar_pay_later")]),
+    ("seminar_pay_later", "academy", "Seminar: not paid yet", "No problem, {name}! Your seat is held for now.\n\n"
+     "{seminar_register}\nTap *Yes, I've paid* when it is done. ✅", "buttons", None,
+     [("Yes, I've paid", "paid", "")]),
     ("seminar_faq", "academy", "Seminar questions", "Sure, {name} — what would you like to know? 👇", "list",
      "Questions", [("Date & time", "step", "seminar_time"), ("Is it online?", "step", "seminar_online"),
                    ("Fee & payment", "step", "seminar_fee"), ("E-certificate", "step", "seminar_cert"),
                    ("Device offer", "step", "seminar_devices"), ("Register now", "register", ""),
                    ("Talk to a counsellor", "callback", ""), ("Other courses", "step", "academy_menu")]),
     ("seminar_time", "academy", "Seminar: date & time", "📅 The masterclass is on *{seminar_when}* — a live online "
-     "class.\n\nOnce you register, we send your joining link here on WhatsApp — with a reminder the day before and "
-     "2 hours before the class. ⏰", "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
+     "class.\n\nOnce you register, you join our masterclass WhatsApp group — the class link and updates are shared there, "
+     "and we remind you 2 hours before the class. ⏰", "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
     ("seminar_online", "academy", "Seminar: online?", "💻 Yes — it's a *live online class*. Join from your phone or "
      "laptop, from anywhere.\n\nYou watch every treatment demonstrated step by step and can clear your doubts live "
      "with the trainer.", "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
@@ -124,6 +138,31 @@ DEFAULT_STEPS = [
      "*EMS Microcurrent Fingers* device and the *Dark Circles* device at the *best price in the market* — your "
      "counsellor shares the details after the class.", "buttons", None,
      [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
+    # salons that need staff, salons that want help, ChairPe and anything else: a service request to the person
+    # set for the topic (Shaheen / Harika by default), with two quick questions
+    ("hire_menu", "hire", "Salon hiring menu", "Need staff for your salon, {name}? 💇\n\nWe find trained hair "
+     "stylists, barbers, beauticians, makeup artists and salon managers — screened and interviewed by our trainers.",
+     "buttons", None, [("Share requirement", "step", "hire_q_role"), ("Call me", "callback", ""),
+                       ("Main menu", "step", "start")]),
+    ("salon_help_menu", "salon_help", "Salon help menu", "We help salon owners grow, {name}! 🤝\n\nMore customers, "
+     "better pricing and services, trained staff, a second branch — tell us what you need and our expert will call "
+     "you.", "buttons", None, [("Tell us your need", "step", "salon_help_q"), ("Call me", "callback", ""),
+                               ("Main menu", "step", "start")]),
+    ("chairpe_menu", "chairpe", "ChairPe menu", "Thank you for your interest in *ChairPe*, {name}! 💺\n\nOur team will "
+     "explain how it works for you. Share a couple of details or ask for a call.", "buttons", None,
+     [("Share details", "step", "chairpe_q"), ("Call me", "callback", ""), ("Main menu", "step", "start")]),
+    ("hire_q_role", "hire", "Q: staff needed", "Which roles do you need, and how many? (e.g. 2 women's hair "
+     "stylists, 1 beautician)", "none", None, []),
+    ("hire_q_salon", "hire", "Q: hiring salon", "And your salon's name and area? (e.g. Glow Salon, Kondapur)", "none",
+     None, []),
+    ("salon_help_q", "salon_help", "Q: salon help", "What would you like help with? Tell us in a line or two.", "none",
+     None, []),
+    ("salon_help_q_salon", "salon_help", "Q: salon for help", "Your salon's name and area? (e.g. Glow Salon, "
+     "Kondapur)", "none", None, []),
+    ("chairpe_q", "chairpe", "Q: ChairPe", "Your name, salon name and area? (e.g. Ravi, Glow Salon, Kondapur)", "none",
+     None, []),
+    ("other_q", "other", "Something else", "Sure, {name} — tell us in a line what you are looking for, and the right "
+     "person from our team will get back to you. 🙏", "none", None, []),
     # questions: the prospect's next message is saved on their record, then the next question follows
     ("seller_q_salon", "seller", "Q: salon name", "Lovely! What is your salon's name? 💇", "none", None, []),
     ("seller_q_area", "seller", "Q: salon area", "Which area and city is it in? (e.g. Kondapur, Hyderabad)", "none",
@@ -166,11 +205,14 @@ QUESTIONS = {"seller_q_salon": ("salon_name", "seller_q_area"), "seller_q_area":
              "buyer_q_city": ("city", "buyer_q_area"), "buyer_q_area": ("area", "buyer_q_budget"),
              "buyer_q_budget": ("budget", "buyer_q_when"), "buyer_q_when": ("timeline", "details_thanks"),
              "job_q_role": ("job_role", "job_q_exp"), "job_q_exp": ("experience", "details_thanks"),
-             "academy_q_course": ("course", "academy_q_when"), "academy_q_when": ("timeline", "details_thanks")}
+             "academy_q_course": ("course", "academy_q_when"), "academy_q_when": ("timeline", "details_thanks"),
+             "hire_q_role": ("need", "hire_q_salon"), "hire_q_salon": ("salon_name", "details_thanks"),
+             "salon_help_q": ("need", "salon_help_q_salon"), "salon_help_q_salon": ("salon_name", "details_thanks"),
+             "chairpe_q": ("salon_name", "details_thanks"), "other_q": ("need", "details_thanks")}
 SAVE_FIELDS = {"name": "Name", "city": "City", "area": "Area / locality", "salon_name": "Salon name",
                "course": "Course wanted",
                "asking_price": "Expected price", "budget": "Budget", "timeline": "Timeline", "job_role": "Role wanted",
-               "experience": "Experience", "note": "Other details"}
+               "experience": "Experience", "note": "Other details", "need": "What they need"}
 PLACEHOLDERS = {"", "whatsapp enquiry", "salon name not given", "city not given", "area not given"}
 SKIP_WORDS = {"skip", "next", "pass", "-"}
 
@@ -411,14 +453,22 @@ def payloads(st: dict, v: dict) -> list[tuple[dict, str]]:
 
 
 def _contact_bits(db, conv: dict) -> tuple[dict | None, dict | None]:
-    """(open opportunity, open inquiry) for this conversation's number."""
+    """(open opportunity, open inquiry) for this conversation's number. While they are in a service-request flow
+    (staff for a salon, salon help, ChairPe, other), that request is the record — even if they are also a seller."""
+    from . import requests as RQ
+    flow = db.scalar("SELECT flow FROM wa_flow_steps WHERE key = ?", (conv.get("flow_step"),)) \
+        if conv.get("flow_step") else None
+    if flow in REQUEST_KINDS:
+        req = RQ.bits(db, conv["phone"], flow)
+        if req:
+            return None, req
     opp = db.one("SELECT o.*, c.full_name AS contact_name, c.do_not_contact, c.phone_normalized FROM opportunities o "
                  "JOIN contacts c ON c.id = o.contact_id WHERE (c.phone_normalized = ? OR c.alt_phone_normalized = ?) "
                  "AND o.status <> 'closed' ORDER BY o.id DESC LIMIT 1", (conv["phone"], conv["phone"]))
     inq = None if opp else db.one("SELECT * FROM inquiries WHERE (phone_normalized = ? OR alt_phone = ?) ORDER BY id "
                                   "DESC LIMIT 1", (conv["phone"], conv["phone"]))
     if not opp and not inq:
-        inq = academy_bits(db, conv["phone"]) or staff_bits(db, conv["phone"])
+        inq = academy_bits(db, conv["phone"]) or staff_bits(db, conv["phone"]) or RQ.bits(db, conv["phone"])
     return opp, inq
 
 
@@ -447,7 +497,8 @@ def _etype(inq: dict) -> str:
 
 
 def _inq_link(inq: dict) -> str:
-    return {"academy_lead": f"/academy/leads/{inq['id']}", "staff_candidate": f"/staff/candidates/{inq['id']}"}.get(
+    return {"academy_lead": f"/academy/leads/{inq['id']}", "staff_candidate": f"/staff/candidates/{inq['id']}",
+            "service_request": f"/others/requests/{inq['id']}"}.get(
         inq.get("_entity") or "", f"/inquiries/{inq['id']}")
 
 
@@ -555,6 +606,10 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
         return "opted out"
     if reply_id and reply_id.startswith("f:"):
         return _on_option(db, conv, reply_id, profile_name)
+    if (conv.get("flow_step") or "") in ("seminar_paid_q", "seminar_pay_later") and (
+            word in PAID_WORDS or (("paid" in word or "payment done" in word) and "not" not in word)):
+        _seminar_paid(db, conv, profile_name)            # typed "paid" / "done" instead of tapping the button
+        return "seminar:paid"
     asked = _open_question(db, conv)
     if asked and word not in MENU_WORDS and word not in NOT_INTERESTED and not _chatter(text):
         return save_answer(db, conv, asked, text, profile_name)
@@ -662,6 +717,11 @@ def _understand(db, conv, text: str, opp, inq, profile_name) -> str | None:
         opp, inq = _contact_bits(db, conv)
     _note(db, opp, inq, f"WhatsApp — understood as “{it['name']}”: “{(text or '').strip()[:160]}”")
     action, target = it["action"], it.get("target") or ""
+    if action == "category" and target in REQUEST_KINDS:
+        create_for_category(db, conv, target, profile_name)
+        send_step(db, db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],)), CATEGORY_MENU[target],
+                  profile_name, force=True)
+        return "understood:" + it["key"]
     if action == "category":
         kind = (opp or {}).get("kind") or (inq or {}).get("kind") or target
         send_step(db, conv, CATEGORY_MENU.get(kind, "start"), profile_name, force=True)
@@ -709,6 +769,8 @@ def do_action(db, conv, action: str, target: str, label: str, profile_name=None)
         _text(db, conv, f"{label}: {target}", opp)
     elif action == "register":
         _register(db, conv, profile_name)
+    elif action == "paid":
+        _seminar_paid(db, conv, profile_name)
 
 
 def _register(db, conv, profile_name) -> None:
@@ -724,13 +786,41 @@ def _register(db, conv, profile_name) -> None:
         return
     v = variables(db, conv, opp, inq, profile_name)
     _text(db, conv, f"Great, {v['name']}! 🎉 Here is your secure payment link for the masterclass on "
-                    f"*{v['seminar_when']}* ({v['seminar_fee']}):\n{link}\n\nAs soon as you pay, your seat is "
-                    "confirmed here on WhatsApp. ✅ Any trouble paying? Reply *call me*.", opp)
+                    f"*{v['seminar_when']}* ({v['seminar_fee']}):\n{link}", opp)
     _note(db, opp, inq, "Sent the seminar payment link on WhatsApp")
-    _task(db, opp, inq, "Seminar: payment link sent — check the payment and enrol them in the batch", "high", 120)
-    if inq.get("owner_id"):
-        T.notify(db, inq["owner_id"], "hot_lead", f"{inq['full_name']} is registering for the seminar — payment "
-                 "link sent", _inq_link(inq))
+    send_step(db, db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],)), "seminar_paid_q", profile_name,
+              force=True)
+
+
+PAID_WORDS = {"yes", "paid", "done", "yes paid", "i paid", "i have paid", "payment done", "paid it", "completed",
+              "yes done", "done payment", "payment completed", "ok paid", "yes i paid", "i've paid"}
+
+
+def _seminar_paid(db, conv, profile_name) -> None:
+    """They say they paid: the seat is booked in the next session, the joining link goes now (free reply inside the
+    24-hour window), the 2-hour reminder follows; a counsellor checks the payment in Cashfree."""
+    from . import academy as AC
+    lid = AC.seminar_lead(db, conv, profile_name)
+    opp, inq = _contact_bits(db, conv)
+    eid, b = AC.seminar_self_paid(db, lid)
+    if not b:
+        _note(db, opp, inq, "Says they paid for the seminar, but no session is set — call them")
+        _callback(db, conv, opp, inq, profile_name)
+        return
+    when = AC.seminar_when(b)
+    body = (f"Thank you, {(inq or {}).get('full_name') or profile_name or 'there'}! 🎉 Your seat for the masterclass on "
+            f"*{when}* is booked.")
+    body += (f"\n\n👥 *Join the masterclass WhatsApp group:* {b['join_link']}\n\nThe class link and all updates are "
+             "shared in the group. We will also remind you 2 hours before the class. ⏰" if b.get("join_link") else
+             "\n\nWe will send you the group link here before the class. ⏰")
+    _text(db, conv, body, opp)
+    db.update("conversations", conv["id"], {"flow_step": None})
+    _note(db, opp, inq, "Says they paid for the seminar — seat booked and WhatsApp group link sent")
+    _task(db, opp, inq, "Seminar: says they paid — check the payment in Cashfree (cancel the seat if not paid)",
+          "high", 240)
+    if inq and inq.get("owner_id"):
+        T.notify(db, inq["owner_id"], "hot_lead", f"{inq['full_name']} says they paid for the seminar — check "
+                 "Cashfree", _inq_link(inq))
 
 
 def _text(db, conv, body: str, opp=None) -> None:
@@ -821,6 +911,10 @@ def _send_deck(db, conv, opp, profile_name) -> None:
 def create_for_category(db, conv, kind: str, profile_name: str | None, from_ad: str | None = None) -> None:
     """The person chose a category in the first message: make the lead / inquiry (once) in the right place."""
     from . import wa_leads
+    if kind in REQUEST_KINDS:                 # its own request, even for someone we already know
+        from . import requests as RQ
+        RQ.create_from_whatsapp(db, conv, kind, profile_name, from_ad)
+        return
     opp, inq = _contact_bits(db, conv)
     if opp or inq:
         return
@@ -862,7 +956,8 @@ def create_for_category(db, conv, kind: str, profile_name: str | None, from_ad: 
 
 # -- triggers: nobody is left halfway --------------------------------------------------------------
 TOPIC = {"seller": "selling your salon or bringing in a partner", "buyer": "owning a salon with us",
-         "academy": "our academy courses", "job": "salon jobs"}
+         "academy": "our academy courses", "job": "salon jobs", "hire": "staff for your salon",
+         "salon_help": "help for your salon", "chairpe": "ChairPe", "other": "your enquiry"}
 DONE_STEPS = {"details_thanks", "callback_booked", "advisor", "not_interested", "after_hours"}
 NUDGE_AFTER_H, FOLLOWUP_AFTER_H, GIVE_UP_AFTER_H = 2, 23, 72
 
