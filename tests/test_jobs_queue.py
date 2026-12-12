@@ -24,7 +24,7 @@ def test_full_rematch_is_queued_at_most_once_per_two_hours(app, db):
         jobs.schedule_periodic(db)
         jobs.schedule_periodic(db)
     keys = [r["dedupe_key"] for r in db.all("SELECT dedupe_key FROM jobs WHERE kind = 'match_refresh'")]
-    assert len(keys) == 1 and len(keys[0].split(":")[1]) == 9          # date + 2-hour block
+    assert len(keys) == 1 and len(keys[0].split(":")[1]) in (9, 10)   # date + 2-hour block (0-11)
     with app.app_context():
         jobs.run_once(db)
     assert db.scalar("SELECT status FROM jobs WHERE kind = 'match_refresh'") == "done"
