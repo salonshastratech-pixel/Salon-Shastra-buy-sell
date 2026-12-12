@@ -71,3 +71,18 @@ def test_the_chat_shows_how_long_free_replies_are_still_possible(app, db, login)
     db.execute("UPDATE conversations SET last_inbound_at = ? WHERE id = ?",
                (to_iso(now_utc() - timedelta(hours=25)), m["conversation_id"]))
     assert CC.decorate(db.one("SELECT * FROM conversations WHERE id = ?", (m["conversation_id"],)))["window_label"] == ""
+
+
+def test_the_chat_looks_like_whatsapp_with_buttons_taps_ticks_and_times(wa, db, login):
+    p = Phone(wa, db, "919300880006", "Swathi")
+    p.say("hi")
+    from teamos.domain import wa_flows as WF
+    first = WF.step(db, "start")["opts"][0]["label"]
+    p.tap("start", first)
+    conv = _conv(db, "919300880006")
+    page = login("admin@t.test").get(f"/inbox/{conv['id']}").data.decode()
+    assert "👆 Tapped" in page and f'class="opt chosen">✔ {first}' in page        # what they clicked, on our menu
+    assert 'class="tick st-' in page and "🤖 Auto-reply" in page                  # ticks and who sent it
+    assert 'class="time"' in page
+    poll = login("admin@t.test").get(f"/inbox/{conv['id']}/poll?after=0").get_json()
+    assert "👆 Tapped" in poll["html"]

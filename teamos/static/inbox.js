@@ -43,8 +43,8 @@
         if (stay) toBottom();
       }
       Object.keys(d.status || {}).forEach(function (id) {
-        var b = scroll.querySelector('[data-mid="' + id + '"] .bubble-meta span');
-        if (b && b.textContent !== d.status[id]) b.textContent = d.status[id];
+        var b = scroll.querySelector('[data-mid="' + id + '"] .tick'), st = d.status[id];
+        if (b && b.textContent !== st.t) { b.textContent = st.t; b.title = st.title; b.className = "tick st-" + st.s; }
       });
     }).catch(function () {});
   }

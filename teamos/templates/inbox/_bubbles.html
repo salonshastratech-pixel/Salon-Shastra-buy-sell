@@ -1,14 +1,20 @@
-{# One bubble per message (used by the chat panel and its live refresh). #}
+{# The chat drawn like WhatsApp (used by the chat panel and its live refresh). Messages are shaped by chat_view.shape. #}
 {% from "macros.html" import csrf %}
 {% set ns = namespace(day='') %}{% if prev_day is defined %}{% set ns.day = prev_day %}{% endif %}
 {% for m in msgs %}
   {% set d = m.created_at|ist('%a %d %b %Y') %}
   {% if d != ns.day %}<div class="chat-day" data-day="{{ d }}"><span>{{ d }}</span></div>{% set ns.day = d %}{% endif %}
   {% if m.kind == 'system' and m.provider == 'internal' %}<div class="bubble sys" data-mid="{{ m.id }}">{{ m.body }} · {{ m.created_at|ist('%I:%M %p') }}</div>
-  {% else %}<div class="bubble {{ 'in' if m.direction == 'in' else 'out' }}" data-mid="{{ m.id }}">
-    <div class="bubble-body">{{ m.body }}</div>
-    <div class="bubble-meta">{{ m.created_at|ist('%I:%M %p') }}{% if m.direction == 'out' %} · {{ m.by_name or 'System' }}{% if m.template_key %} · template {{ m.template_key }}{% endif %} ·
-      <span class="{{ 'unknown' if m.status in ('failed','uncertain') else '' }}">{{ STATUS[m.status] }}</span>{% if m.error %} — <strong>{{ m.error|wa_why }}</strong> <details class="inline-details"><summary>details</summary>{{ m.error }}</details>{% endif %}{% endif %}</div>
+  {% elif m.tapped %}<div class="bubble in tap" data-mid="{{ m.id }}" title="They tapped this button / list option">
+    <div class="tap-label">👆 Tapped</div><div class="tap-choice">{{ m.body }}</div>
+    <div class="bubble-meta"><span class="time">{{ m.created_at|ist('%I:%M %p') }}</span></div></div>
+  {% else %}<div class="bubble {{ 'in' if m.direction == 'in' else 'out' }}{{ ' failed' if m.status in ('failed','uncertain') }}" data-mid="{{ m.id }}">
+    {% if m.direction == 'out' %}<div class="bubble-who">{{ m.who }}{% if m.label %} <span class="bubble-tpl">{{ m.label }}</span>{% endif %}</div>{% endif %}
+    {% if m.media %}<div class="bubble-media">{{ m.media }}</div>{% endif %}
+    {% if m.text %}<div class="bubble-body">{{ m.html }}</div>{% endif %}
+    <div class="bubble-meta"><span class="time">{{ m.created_at|ist('%I:%M %p') }}</span>{% if m.direction == 'out' %} <span class="tick st-{{ m.status }}" title="{{ m.tick_title }}">{{ m.tick }}</span>{% endif %}</div>
+    {% if m.options %}<div class="bubble-opts">{% for o in m.options %}<span class="opt{{ ' chosen' if o == m.chosen }}">{{ '✔ ' if o == m.chosen }}{{ o }}</span>{% endfor %}</div>{% endif %}
+    {% if m.error %}<div class="bubble-err">⚠ <strong>{{ m.error|wa_why }}</strong> <details class="inline-details"><summary>details</summary>{{ m.error }}</details></div>{% endif %}
     {% if m.status == 'uncertain' %}<form method="post" action="{{ url_for('inbox.resolve', mid=m.id) }}" class="inline">{{ csrf() }}
       <span class="small">Did it reach the customer?</span><button class="btn sm" name="outcome" value="sent">Yes — it arrived</button><button class="btn sm" name="outcome" value="failed">No — mark failed</button></form>{% endif %}
   </div>{% endif %}

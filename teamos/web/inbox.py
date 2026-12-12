@@ -63,8 +63,9 @@ def _chat_ctx(db, conv_id: int) -> dict:
     if conv["unread"] and conv["assigned_to"] in (None, g.user["id"]):
         db.update("conversations", conv_id, {"unread": 0})
         conv["unread"] = 0
-    msgs = db.all("SELECT m.*, u.full_name AS by_name FROM messages m LEFT JOIN users u ON u.id = m.sent_by "
-                  "WHERE conversation_id = ? ORDER BY m.id", (conv_id,))
+    from ..domain.chat_view import shape
+    msgs = shape(db.all("SELECT m.*, u.full_name AS by_name FROM messages m LEFT JOIN users u ON u.id = m.sent_by "
+                        "WHERE conversation_id = ? ORDER BY m.id", (conv_id,)))
     links = db.all("SELECT o.id, o.ref_code, o.kind, o.stage, b.name AS salon_name FROM conversation_links l "
                    "JOIN opportunities o ON o.id = l.opportunity_id LEFT JOIN salon_businesses b ON b.id = o.business_id "
                    "WHERE l.conversation_id = ?", (conv_id,))
@@ -189,8 +190,12 @@ def poll(conv_id):
     if not conv:
         abort(404)
     after = request.args.get("after", 0, type=int)
+    from ..domain.chat_view import shape, tick
     new = db.all("SELECT m.*, u.full_name AS by_name FROM messages m LEFT JOIN users u ON u.id = m.sent_by "
                  "WHERE conversation_id = ? AND m.id > ? ORDER BY m.id", (conv_id, after))
+    if new:          # the message before, so a tap on its buttons shows as a tap
+        new = shape(new, db.one("SELECT * FROM messages WHERE conversation_id = ? AND id <= ? ORDER BY id DESC LIMIT 1",
+                                (conv_id, after)))
     if new and conv["unread"] and conv["assigned_to"] in (None, g.user["id"]):
         db.update("conversations", conv_id, {"unread": 0})
     # delivery ticks of the recent outgoing messages change after they are shown
@@ -201,7 +206,8 @@ def poll(conv_id):
     from ..timeutil import fmt_ist
     return jsonify({"html": html, "last": new[-1]["id"] if new else after,
                     "day": fmt_ist(new[-1]["created_at"], "%a %d %b %Y") if new else request.args.get("day", ""),
-                    "status": {r["id"]: I.STATUS_LABELS.get(r["status"], r["status"]) for r in recent},
+                    "status": {r["id"]: {"s": r["status"], "t": tick(r["status"])[0], "title": tick(r["status"])[1]}
+                               for r in recent},
                     "window_open": _window_open(conv)})
 
 

@@ -1535,3 +1535,42 @@ html[data-theme="dark"] .chat-day span { background: #2a2725; }
 .brand-strip figure { margin: 0; }
 .brand-strip img { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; }
 .brand-strip figcaption { color: var(--muted); margin-top: 4px; }
+
+/* -- Chats drawn like WhatsApp ------------------------------------------------------------------------------------- */
+.chat-scroll { background: #efeae2; }
+.chat-scroll .bubble { position: relative; max-width: min(78%, 560px); padding: 6px 9px 4px; border-radius: 8px; font-size: 14.2px;
+  line-height: 1.38; color: #111b21; box-shadow: 0 1px .5px rgba(11,20,26,.13); border: 0; }
+.chat-scroll .bubble.in { background: #fff; border-top-left-radius: 0; }
+.chat-scroll .bubble.out { background: #d9fdd3; border-top-right-radius: 0; }
+.chat-scroll .bubble.out.failed { background: #fde2e1; }
+.chat-scroll .bubble.sys { box-shadow: none; background: #fff8c5; color: #54656f; font-size: 12px; border-radius: 7px; padding: 4px 10px; }
+.chat-scroll .bubble-who { font-size: 12px; font-weight: 600; color: #027eb5; margin-bottom: 2px; }
+.chat-scroll .bubble-tpl { font-weight: 400; color: #667781; font-size: 11px; margin-left: 4px; }
+.chat-scroll .bubble-media { font-size: 13px; color: #54656f; padding: 2px 0; }
+.chat-scroll .bubble-body a { color: #027eb5; text-decoration: underline; }
+.chat-scroll .bubble-meta { display: flex; justify-content: flex-end; gap: 3px; align-items: center; font-size: 11px; color: #667781; margin-top: 1px; }
+.chat-scroll .tick { letter-spacing: -3px; padding-right: 3px; }
+.chat-scroll .tick.st-read { color: #53bdeb; }
+.chat-scroll .tick.st-failed, .chat-scroll .tick.st-uncertain { color: #d93025; font-weight: 700; letter-spacing: 0; }
+.chat-scroll .bubble-opts { display: flex; flex-direction: column; gap: 1px; margin: 6px -9px -4px; border-top: 1px solid rgba(0,0,0,.08); }
+.chat-scroll .bubble-opts .opt { text-align: center; color: #027eb5; font-size: 13.5px; padding: 6px 4px; background: rgba(255,255,255,.55); }
+.chat-scroll .bubble-opts .opt:last-child { border-radius: 0 0 8px 8px; }
+.chat-scroll .bubble-opts .opt.chosen { font-weight: 700; color: #008069; background: #c7f0d0; }
+.chat-scroll .bubble-err { font-size: 12px; color: #b3261e; margin-top: 3px; }
+.chat-scroll .bubble.tap { border-left: 3px solid #25d366; }
+.chat-scroll .tap-label { font-size: 11px; color: #25a35a; font-weight: 600; }
+.chat-scroll .tap-choice { font-weight: 600; }
+.chat-scroll .chat-day span { background: #fff; color: #54656f; box-shadow: 0 1px .5px rgba(11,20,26,.13); border-radius: 7px;
+  padding: 4px 12px; font-size: 12px; }
+html[data-theme="dark"] .chat-scroll { background: #0b141a; }
+html[data-theme="dark"] .chat-scroll .bubble { color: #e9edef; }
+html[data-theme="dark"] .chat-scroll .bubble.in { background: #202c33; border: 0; }
+html[data-theme="dark"] .chat-scroll .bubble.out { background: #005c4b; border: 0; }
+html[data-theme="dark"] .chat-scroll .bubble.out.failed { background: #5c2b29; }
+html[data-theme="dark"] .chat-scroll .bubble.sys { background: #182229; color: #8696a0; }
+html[data-theme="dark"] .chat-scroll .bubble-who, html[data-theme="dark"] .chat-scroll .bubble-body a,
+html[data-theme="dark"] .chat-scroll .bubble-opts .opt { color: #53bdeb; }
+html[data-theme="dark"] .chat-scroll .bubble-meta, html[data-theme="dark"] .chat-scroll .bubble-tpl { color: #8fa3ad; }
+html[data-theme="dark"] .chat-scroll .bubble-opts .opt { background: rgba(0,0,0,.18); }
+html[data-theme="dark"] .chat-scroll .bubble-opts .opt.chosen { background: #0a7d63; color: #fff; }
+html[data-theme="dark"] .chat-scroll .chat-day span { background: #182229; color: #8696a0; }
