@@ -34,3 +34,27 @@ def test_overdue_calls_are_spread_capped_and_promised_first(app, db):
     assert db.scalar("SELECT COUNT(*) FROM task_events WHERE event = 'rescheduled'") == 26
     assert db.scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title LIKE '26 overdue calls%'", (uid,)) == 1
     assert set(ids) <= {r["id"] for r in rows}
+
+
+def test_rebalance_moves_the_extra_calls_off_a_busy_day(app, db):
+    uid = db.scalar("SELECT id FROM users WHERE is_active = 1 ORDER BY id LIMIT 1")
+    db.execute("UPDATE tasks SET status = 'done' WHERE assignee_id = ?", (uid,))
+    # 30 first calls all due on the same coming Monday, plus one promised call-back that day
+    d = now_utc().astimezone(IST).date() + timedelta(days=1)
+    while d.weekday() != 0:
+        d += timedelta(days=1)
+    when = to_iso(datetime(d.year, d.month, d.day, 11, 0, tzinfo=IST))
+    for _ in range(30):
+        db.insert("tasks", {"title": "First call", "task_type": "first_contact", "status": "open", "priority": "normal",
+                            "due_at": when, "assignee_id": uid, "creator_id": uid, "created_at": when, "updated_at": when})
+    keep = db.insert("tasks", {"title": "Call back", "task_type": "follow_up", "status": "open", "priority": "high",
+                               "due_at": when, "assignee_id": uid, "creator_id": uid, "created_at": when,
+                               "updated_at": when})
+    with app.app_context():
+        backlog.spread(db, per_day=10, rebalance=True, user_ids=[uid])
+    per_day = {}
+    for r in db.all("SELECT due_at FROM tasks WHERE assignee_id = ? AND status = 'open'", (uid,)):
+        x = datetime.fromisoformat(r["due_at"].replace("Z", "+00:00")).astimezone(IST).date()
+        per_day[x] = per_day.get(x, 0) + 1
+    assert per_day[d] == 10 and max(per_day.values()) <= 10 and sum(per_day.values()) == 31
+    assert db.scalar("SELECT due_at FROM tasks WHERE id = ?", (keep,)) == when          # the promised call stays

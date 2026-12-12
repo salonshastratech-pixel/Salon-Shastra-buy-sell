@@ -203,7 +203,9 @@ def spread_backlog(db, payload) -> str:
     payload {"dry": true} only reports the plan."""
     import json as _json
     from .domain import backlog
-    r = backlog.spread(db, dry=bool((payload or {}).get("dry")), per_day=int((payload or {}).get("per_day") or 40))
+    r = backlog.spread(db, dry=bool((payload or {}).get("dry")), per_day=int((payload or {}).get("per_day") or 40),
+                       rebalance=bool((payload or {}).get("rebalance")),
+                       user_ids=(payload or {}).get("users"))
     return ("PLAN (nothing changed): " if (payload or {}).get("dry") else "Re-planned: ") + _json.dumps(
         {u: {k: v for k, v in x.items() if k != "per_day"} for u, x in r.items()})
 
