@@ -92,28 +92,29 @@ def day_summary(db, user: dict, day: date) -> dict:
 def output(db, user_id: int, day: date) -> dict:
     start, end = _bounds(day)
 
-    def n(sql, *p):
-        return db.scalar(sql, p) or 0
-    calls = n("SELECT COUNT(*) FROM activities WHERE actor_id = ? AND kind = 'call' AND at >= ? AND at < ?",
-              user_id, start, end)
-    connected = n("SELECT COUNT(*) FROM activities WHERE actor_id = ? AND kind = 'call' AND call_outcome = 'connected' "
-                  "AND at >= ? AND at < ?", user_id, start, end)
-    whatsapp = n("SELECT COUNT(*) FROM activities WHERE actor_id = ? AND kind = 'note' AND body LIKE 'WhatsApp%' "
-                 "AND at >= ? AND at < ?", user_id, start, end) + \
-        n("SELECT COUNT(*) FROM messages WHERE sent_by = ? AND direction = 'out' AND created_at >= ? AND created_at < ?",
-          user_id, start, end)
-    tasks = n("SELECT COUNT(*) FROM tasks WHERE completed_by = ? AND status = 'done' AND completed_at >= ? AND "
-              "completed_at < ?", user_id, start, end)
-    forms = n("SELECT COUNT(*) FROM audit_events WHERE actor_id = ? AND action IN ('pilot.link_created', "
-              "'investor.link_created', 'form.invitation_created') AND at >= ? AND at < ?", user_id, start, end)
-    moved = n("SELECT COUNT(*) FROM stage_history WHERE actor_id = ? AND at >= ? AND at < ?", user_id, start, end)
+    calls, connected, wa_notes, wa_msgs, tasks, forms, moved, waiting = db.counts([
+        ("SELECT COUNT(*) FROM activities WHERE actor_id = ? AND kind = 'call' AND at >= ? AND at < ?",
+         (user_id, start, end)),
+        ("SELECT COUNT(*) FROM activities WHERE actor_id = ? AND kind = 'call' AND call_outcome = 'connected' "
+         "AND at >= ? AND at < ?", (user_id, start, end)),
+        ("SELECT COUNT(*) FROM activities WHERE actor_id = ? AND kind = 'note' AND body LIKE 'WhatsApp%' "
+         "AND at >= ? AND at < ?", (user_id, start, end)),
+        ("SELECT COUNT(*) FROM messages WHERE sent_by = ? AND direction = 'out' AND created_at >= ? AND created_at < ?",
+         (user_id, start, end)),
+        ("SELECT COUNT(*) FROM tasks WHERE completed_by = ? AND status = 'done' AND completed_at >= ? AND "
+         "completed_at < ?", (user_id, start, end)),
+        ("SELECT COUNT(*) FROM audit_events WHERE actor_id = ? AND action IN ('pilot.link_created', "
+         "'investor.link_created', 'form.invitation_created') AND at >= ? AND at < ?", (user_id, start, end)),
+        ("SELECT COUNT(*) FROM stage_history WHERE actor_id = ? AND at >= ? AND at < ?", (user_id, start, end)),
+        ("SELECT COUNT(*) FROM opportunities WHERE primary_owner_id = ? AND status = 'active' AND "
+         "first_contact_at IS NULL", (user_id,)),
+    ])
+    whatsapp = wa_notes + wa_msgs
     firsts = db.all("SELECT o.lead_created_at, o.created_at, o.first_contact_at FROM opportunities o WHERE "
                     "o.primary_owner_id = ? AND o.first_contact_at >= ? AND o.first_contact_at < ?", (user_id, start, end))
     speeds = [(parse_iso(r["first_contact_at"]) - parse_iso(r["lead_created_at"] or r["created_at"])).total_seconds()
               for r in firsts if (r["lead_created_at"] or r["created_at"])]
     avg = _fmt(timedelta(seconds=sum(speeds) / len(speeds))) if speeds else None
-    waiting = n("SELECT COUNT(*) FROM opportunities WHERE primary_owner_id = ? AND status = 'active' AND "
-                "first_contact_at IS NULL", user_id)
     return {"calls": calls, "connected": connected, "whatsapp": whatsapp, "tasks": tasks, "forms": forms,
             "moved": moved, "first_contacts": len(firsts), "avg_first_contact": avg, "waiting_first_contact": waiting}
 

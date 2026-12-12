@@ -28,6 +28,7 @@ export class TeamOS extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.starting = null;
+    this.verified = false;   // set once ready() has checked the running app (a new deploy restarts this object)
     if (ctx.container?.running) {
       ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(IDLE_MS));
     }
@@ -86,14 +87,19 @@ export class TeamOS extends DurableObject {
     // answered with a friendly page instead of Cloudflare's "Error 1101"
     for (let attempt = 0; ; attempt++) {
       try {
-        this.starting ??= this.ready().finally(() => { this.starting = null; });
-        await this.starting;
+        // the full start-up check (settings fingerprint + a /healthz call, which itself makes several database
+        // calls) runs once after the app starts, not before every click: it used to add 1-2 s to every page
+        if (!this.verified || !this.ctx.container.running) {
+          this.starting ??= this.ready().then(() => { this.verified = true; }).finally(() => { this.starting = null; });
+          await this.starting;
+        }
         const fwd = new Request("http://container" + url.pathname + url.search, attempt ? request.clone() : request);
         fwd.headers.set("X-Forwarded-Proto", "https");
         fwd.headers.set("X-Forwarded-Host", url.host);
         fwd.headers.set("X-Forwarded-For", request.headers.get("CF-Connecting-IP") || "");
         return await this.ctx.container.getTcpPort(PORT).fetch(fwd);
       } catch (e) {
+        this.verified = false;
         console.log("app not reachable", attempt, String(e));
         if (!safe || attempt >= 2) return busy();
         await sleep(1500);

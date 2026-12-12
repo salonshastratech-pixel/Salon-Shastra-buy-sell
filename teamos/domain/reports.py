@@ -44,6 +44,24 @@ def period_bounds(key: str, start: str | None = None, end: str | None = None, no
             "start_date": s.date().isoformat(), "end_date": (e - timedelta(days=1)).date().isoformat()}
 
 
+class _Q(tuple):
+    """A count to be read later, together with the others on the page (one trip to the database)."""
+
+
+def _q(sql, *p):
+    return _Q((sql, p))
+
+
+def _resolve(db, *groups: dict) -> None:
+    keys = [(g, k) for g in groups for k, v in g.items() if isinstance(v, _Q)]
+    try:
+        vals = db.counts([g[k] for g, k in keys])
+    except Exception:  # noqa: BLE001 — one at a time (a missing table counts as 0)
+        vals = [_n(db, g[k][0], *g[k][1]) for g, k in keys]
+    for (g, k), v in zip(keys, vals):
+        g[k] = v
+
+
 def _n(db, sql, *params):
     return db.scalar(sql, params) or 0
 
@@ -82,40 +100,41 @@ def build(db, user, p: dict) -> dict:
         "  AND f.reviewed_at >= ? AND f.reviewed_at < ?) AS forms_reviewed "
         "FROM users u WHERE u.is_active = 1 AND u.role <> 'finance' ORDER BY u.full_name",
         (s, e, s, e, to_iso(now_utc()), s, e, s, e, s, e))
-    forms = {"sent": _n(db, "SELECT COUNT(*) FROM form_invitations WHERE created_at >= ? AND created_at < ?", s, e),
-             "opened": _n(db, "SELECT COUNT(*) FROM form_invitations WHERE opened_at >= ? AND opened_at < ?", s, e),
-             "submitted": _n(db, "SELECT COUNT(*) FROM form_submissions WHERE submitted_at >= ? AND submitted_at < ?", s, e),
-             "reviewed": _n(db, "SELECT COUNT(*) FROM form_submissions WHERE reviewed_at >= ? AND reviewed_at < ?", s, e)}
+    forms = {"sent": _q("SELECT COUNT(*) FROM form_invitations WHERE created_at >= ? AND created_at < ?", s, e),
+             "opened": _q("SELECT COUNT(*) FROM form_invitations WHERE opened_at >= ? AND opened_at < ?", s, e),
+             "submitted": _q("SELECT COUNT(*) FROM form_submissions WHERE submitted_at >= ? AND submitted_at < ?", s, e),
+             "reviewed": _q("SELECT COUNT(*) FROM form_submissions WHERE reviewed_at >= ? AND reviewed_at < ?", s, e)}
     matching = {
-        "new candidates": _n(db, "SELECT COUNT(*) FROM match_candidates WHERE created_at >= ? AND created_at < ?", s, e),
-        "shortlisted": _n(db, "SELECT COUNT(*) FROM match_events WHERE to_stage = 'shortlisted' AND at >= ? AND at < ?", s, e),
-        "approved to approach": _n(db, "SELECT COUNT(*) FROM match_events WHERE to_stage = 'approved_to_approach' AND at >= ? AND at < ?", s, e),
-        "interest confirmed": _n(db, "SELECT COUNT(*) FROM match_events WHERE to_stage = 'interest_confirmed' AND at >= ? AND at < ?", s, e),
-        "introductions approved": _n(db, "SELECT COUNT(*) FROM introductions WHERE status = 'approved' AND decided_at >= ? AND decided_at < ?", s, e),
-        "visits completed": _n(db, "SELECT COUNT(*) FROM deal_visits WHERE status = 'completed' AND updated_at >= ? AND updated_at < ?", s, e),
-        "offers recorded": _n(db, "SELECT COUNT(*) FROM deal_offers WHERE created_at >= ? AND created_at < ?", s, e),
-        "deals closed won": _n(db, "SELECT COUNT(*) FROM deals WHERE stage = 'closed_won' AND closed_at >= ? AND closed_at < ?", s, e),
-        "deals lost / withdrawn": _n(db, "SELECT COUNT(*) FROM deals WHERE stage IN ('closed_lost','withdrawn') AND closed_at >= ? AND closed_at < ?", s, e),
+        "new candidates": _q("SELECT COUNT(*) FROM match_candidates WHERE created_at >= ? AND created_at < ?", s, e),
+        "shortlisted": _q("SELECT COUNT(*) FROM match_events WHERE to_stage = 'shortlisted' AND at >= ? AND at < ?", s, e),
+        "approved to approach": _q("SELECT COUNT(*) FROM match_events WHERE to_stage = 'approved_to_approach' AND at >= ? AND at < ?", s, e),
+        "interest confirmed": _q("SELECT COUNT(*) FROM match_events WHERE to_stage = 'interest_confirmed' AND at >= ? AND at < ?", s, e),
+        "introductions approved": _q("SELECT COUNT(*) FROM introductions WHERE status = 'approved' AND decided_at >= ? AND decided_at < ?", s, e),
+        "visits completed": _q("SELECT COUNT(*) FROM deal_visits WHERE status = 'completed' AND updated_at >= ? AND updated_at < ?", s, e),
+        "offers recorded": _q("SELECT COUNT(*) FROM deal_offers WHERE created_at >= ? AND created_at < ?", s, e),
+        "deals closed won": _q("SELECT COUNT(*) FROM deals WHERE stage = 'closed_won' AND closed_at >= ? AND closed_at < ?", s, e),
+        "deals lost / withdrawn": _q("SELECT COUNT(*) FROM deals WHERE stage IN ('closed_lost','withdrawn') AND closed_at >= ? AND closed_at < ?", s, e),
     }
     reject = db.all("SELECT suppressed_reason AS reason, COUNT(*) AS n FROM match_candidates WHERE suppressed = 1 AND "
                     "updated_at >= ? AND updated_at < ? GROUP BY suppressed_reason ORDER BY n DESC", (s, e))
-    msgs = {k: _n(db, f"SELECT COUNT(*) FROM messages WHERE direction = 'out' AND kind <> 'system' AND {cond} "
+    msgs = {k: _q(f"SELECT COUNT(*) FROM messages WHERE direction = 'out' AND kind <> 'system' AND {cond} "
                       "AND created_at >= ? AND created_at < ?", s, e)
             for k, cond in [("sent (all)", "1=1"), ("delivered or read", "status IN ('delivered','read')"),
                             ("failed", "status = 'failed'"), ("uncertain", "status = 'uncertain'")]}
-    msgs["received"] = _n(db, "SELECT COUNT(*) FROM messages WHERE direction = 'in' AND created_at >= ? AND created_at < ?", s, e)
-    msgs["opt-outs"] = _n(db, "SELECT COUNT(*) FROM contact_consents WHERE purpose = 'service_contact' AND granted = 0 AND "
+    msgs["received"] = _q("SELECT COUNT(*) FROM messages WHERE direction = 'in' AND created_at >= ? AND created_at < ?", s, e)
+    msgs["opt-outs"] = _q("SELECT COUNT(*) FROM contact_consents WHERE purpose = 'service_contact' AND granted = 0 AND "
                               "source = 'whatsapp_optout' AND captured_at >= ? AND captured_at < ?", s, e)
     inventory = {
-        "sellers active": _n(db, "SELECT COUNT(*) FROM opportunities WHERE kind = 'seller' AND status = 'active'"),
-        "listings approved": _n(db, "SELECT COUNT(*) FROM seller_listings l JOIN opportunities o ON o.id = l.opportunity_id "
+        "sellers active": _q("SELECT COUNT(*) FROM opportunities WHERE kind = 'seller' AND status = 'active'"),
+        "listings approved": _q("SELECT COUNT(*) FROM seller_listings l JOIN opportunities o ON o.id = l.opportunity_id "
                                     "WHERE l.approval_state = 'approved' AND o.status = 'active'"),
-        "listings waiting for review": _n(db, "SELECT COUNT(*) FROM seller_listings WHERE approval_state IN ('in_review','re_review_required')"),
-        "buyers active": _n(db, "SELECT COUNT(*) FROM opportunities WHERE kind = 'buyer' AND status = 'active'"),
-        "buyers with reviewed funding": _n(db, "SELECT COUNT(*) FROM buyer_mandates m JOIN opportunities o ON o.id = m.opportunity_id "
+        "listings waiting for review": _q("SELECT COUNT(*) FROM seller_listings WHERE approval_state IN ('in_review','re_review_required')"),
+        "buyers active": _q("SELECT COUNT(*) FROM opportunities WHERE kind = 'buyer' AND status = 'active'"),
+        "buyers with reviewed funding": _q("SELECT COUNT(*) FROM buyer_mandates m JOIN opportunities o ON o.id = m.opportunity_id "
                                                "WHERE o.status = 'active' AND m.funding_status IN ('staff_reviewed','verified')"),
-        "open deals": _n(db, "SELECT COUNT(*) FROM deals WHERE stage NOT IN ('closed_won','closed_lost','withdrawn')"),
+        "open deals": _q("SELECT COUNT(*) FROM deals WHERE stage NOT IN ('closed_won','closed_lost','withdrawn')"),
     }
+    _resolve(db, forms, matching, msgs, inventory)
     out = {"period": p, "leads": leads, "lead_total": len(new_opps), "reached": reached, "median_minutes": median_min,
            "team": team, "forms": forms, "matching": matching, "rejections": reject, "messages": msgs,
            "inventory": inventory, "finance": None}

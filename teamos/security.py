@@ -110,7 +110,10 @@ def load_current_user() -> None:
     if not user or not user["is_active"]:
         db.execute("UPDATE sessions SET revoked_at = ? WHERE id = ?", (to_iso(now), sess["id"]))
         return
-    db.execute("UPDATE sessions SET last_seen_at = ? WHERE id = ?", (to_iso(now), sess["id"]))
+    # "last seen" only needs minute accuracy (idle sign-out is in minutes): written at most once a minute, not on
+    # every click
+    if sess["last_seen_at"] < to_iso(now - timedelta(seconds=60)):
+        db.execute("UPDATE sessions SET last_seen_at = ? WHERE id = ?", (to_iso(now), sess["id"]))
     g.user = user
     g.session = sess
     g.mfa_pending = mfa_required(user) and not sess["mfa_passed"]

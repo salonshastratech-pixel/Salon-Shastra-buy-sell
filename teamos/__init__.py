@@ -219,9 +219,9 @@ def create_app(overrides: dict | None = None) -> Flask:
                "current_user": g.get("user"), "csrf_token": (g.session["csrf_token"] if g.get("session") else ""),
                "app_env": app.config["APP_ENV"]}
         if g.get("user"):
-            ctx["unread_count"] = get_db().scalar(
-                "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL", (g.user["id"],))
-            ctx["nav_counts"] = _nav_counts(get_db(), g.user)
+            nav = _nav_counts(get_db(), g.user)
+            ctx["unread_count"] = nav.pop("unread")
+            ctx["nav_counts"] = nav
             from .domain import availability as _AV
             from .web import navigation as _NAV
             try:
@@ -253,16 +253,19 @@ def _tel_link(phone) -> str:
 
 
 def _nav_counts(db, user) -> dict:
-    """Small numbers next to menu items: what is waiting for this person right now."""
+    """Small numbers next to menu items: what is waiting for this person right now. One trip to the database
+    (each separate count was a round trip on every page)."""
     lead = 1 if user["role"] in ("super_admin", "team_lead") else 0
-    return {
-        "tasks": db.scalar("SELECT COUNT(*) FROM tasks WHERE status = 'open' AND assignee_id = ? AND due_at IS NOT NULL "
-                           "AND due_at < ?", (user["id"], timeutil.now_iso())) or 0,
-        "whatsapp": db.scalar("SELECT COUNT(*) FROM conversations WHERE unread > 0 AND status = 'open' AND "
-                              "(assigned_to = ? OR (assigned_to IS NULL AND ? = 1))", (user["id"], lead)) or 0,
-        "forms": db.scalar("SELECT COUNT(*) FROM form_submissions s JOIN opportunities o ON o.id = s.opportunity_id "
-                           "WHERE s.status = 'submitted' AND (o.primary_owner_id = ? OR ? = 1)", (user["id"], lead)) or 0,
-    }
+    row = db.one(
+        "SELECT (SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL) AS unread, "
+        "(SELECT COUNT(*) FROM tasks WHERE status = 'open' AND assignee_id = ? AND due_at IS NOT NULL "
+        "AND due_at < ?) AS tasks, "
+        "(SELECT COUNT(*) FROM conversations WHERE unread > 0 AND status = 'open' AND "
+        "(assigned_to = ? OR (assigned_to IS NULL AND ? = 1))) AS whatsapp, "
+        "(SELECT COUNT(*) FROM form_submissions s JOIN opportunities o ON o.id = s.opportunity_id "
+        "WHERE s.status = 'submitted' AND (o.primary_owner_id = ? OR ? = 1)) AS forms",
+        (user["id"], user["id"], timeutil.now_iso(), user["id"], lead, user["id"], lead)) or {}
+    return {k: row.get(k) or 0 for k in ("unread", "tasks", "whatsapp", "forms")}
 
 
 def _make_error_handler(code, title):

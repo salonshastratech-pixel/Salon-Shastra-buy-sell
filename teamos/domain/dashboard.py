@@ -26,25 +26,26 @@ def numbers(db, user_ids: list[int]) -> dict:
     ft, fts = _in(list(FOLLOW_TYPES))
     pr, prs = _in(list(PRODUCTIVE))
 
-    def n(sql, *p):
-        return db.scalar(sql, p) or 0
-    calls_made = n(f"SELECT COUNT(*) FROM activities WHERE kind = 'call' AND at >= ? AND actor_id IN ({m})",
-                   day_start, *ids)
-    productive = n(f"SELECT COUNT(*) FROM activities WHERE kind = 'call' AND at >= ? AND actor_id IN ({m}) AND "
-                   f"call_outcome IN ({pr})", day_start, *ids, *prs)
+    (calls_made, productive, new_leads_n, calls_to_do, followups_due, missed, waiting) = db.counts([
+        (f"SELECT COUNT(*) FROM activities WHERE kind = 'call' AND at >= ? AND actor_id IN ({m})", (day_start, *ids)),
+        (f"SELECT COUNT(*) FROM activities WHERE kind = 'call' AND at >= ? AND actor_id IN ({m}) AND "
+         f"call_outcome IN ({pr})", (day_start, *ids, *prs)),
+        (f"SELECT COUNT(*) FROM opportunities o WHERE o.primary_owner_id IN ({m}) AND "
+         f"o.stage != 'moved' AND {LEAD_AT} >= ?", (*ids, day_start)),
+        (f"SELECT COUNT(*) FROM tasks WHERE status = 'open' AND assignee_id IN ({m}) AND task_type IN "
+         f"({ct}) AND due_at IS NOT NULL AND due_at < ?", (*ids, *cts, day_end)),
+        (f"SELECT COUNT(*) FROM tasks WHERE status = 'open' AND assignee_id IN ({m}) AND task_type "
+         f"IN ({ft}) AND due_at IS NOT NULL AND due_at < ?", (*ids, *fts, day_end)),
+        (f"SELECT COUNT(*) FROM tasks WHERE status = 'open' AND assignee_id IN ({m}) AND due_at IS NOT NULL "
+         f"AND due_at < ?", (*ids, now)),
+        (f"SELECT COUNT(*) FROM opportunities WHERE primary_owner_id IN ({m}) AND status = 'active' AND "
+         f"first_contact_at IS NULL", tuple(ids)),
+    ])
     return {
-        "new_leads": n(f"SELECT COUNT(*) FROM opportunities o WHERE o.primary_owner_id IN ({m}) AND "
-                       f"o.stage != 'moved' AND {LEAD_AT} >= ?", *ids, day_start),
-        "calls_to_do": n(f"SELECT COUNT(*) FROM tasks WHERE status = 'open' AND assignee_id IN ({m}) AND task_type IN "
-                         f"({ct}) AND due_at IS NOT NULL AND due_at < ?", *ids, *cts, day_end),
+        "new_leads": new_leads_n, "calls_to_do": calls_to_do,
         "calls_made": calls_made, "productive": productive,
         "productive_pct": round(100 * productive / calls_made) if calls_made else 0,
-        "followups_due": n(f"SELECT COUNT(*) FROM tasks WHERE status = 'open' AND assignee_id IN ({m}) AND task_type "
-                           f"IN ({ft}) AND due_at IS NOT NULL AND due_at < ?", *ids, *fts, day_end),
-        "missed": n(f"SELECT COUNT(*) FROM tasks WHERE status = 'open' AND assignee_id IN ({m}) AND due_at IS NOT NULL "
-                    f"AND due_at < ?", *ids, now),
-        "waiting": n(f"SELECT COUNT(*) FROM opportunities WHERE primary_owner_id IN ({m}) AND status = 'active' AND "
-                     f"first_contact_at IS NULL", *ids),
+        "followups_due": followups_due, "missed": missed, "waiting": waiting,
     }
 
 

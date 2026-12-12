@@ -923,14 +923,11 @@ QUEUES = {  # key: (label, SQL condition)
 def my_tiles(db, user_id: int) -> list[dict]:
     """My Day matching tiles (PRD §11.3): counts for matches where I own the buyer, the salon or the match."""
     mine = "(bo.primary_owner_id = ? OR so.primary_owner_id = ? OR mc.match_owner_id = ?)"
-    out = []
-    for key in ("new", "info", "near", "consent", "ready"):
-        label, cond = QUEUES[key]
-        n = db.scalar("SELECT COUNT(*) FROM match_candidates mc JOIN opportunities bo ON bo.id = mc.buyer_opp_id "
-                      "JOIN opportunities so ON so.id = mc.seller_opp_id WHERE " + ACTIVE_WHERE +
-                      f" AND ({cond}) AND {mine}", (user_id, user_id, user_id))
-        out.append({"key": key, "label": label, "count": n})
-    return out
+    keys = ("new", "info", "near", "consent", "ready")
+    ns = db.counts([("SELECT COUNT(*) FROM match_candidates mc JOIN opportunities bo ON bo.id = mc.buyer_opp_id "
+                     "JOIN opportunities so ON so.id = mc.seller_opp_id WHERE " + ACTIVE_WHERE +
+                     f" AND ({QUEUES[k][1]}) AND {mine}", (user_id, user_id, user_id)) for k in keys])
+    return [{"key": k, "label": QUEUES[k][0], "count": n} for k, n in zip(keys, ns)]
 
 
 def latest_result(db, cid: int) -> dict:

@@ -153,6 +153,8 @@ def grant():
             "expires_at": parse_local_input(f.get("expires_at"))})
         audit.record(db, g.user["id"], "grant.create", "user", int(f["user_id"]),
                      {"grant_id": gid, "capability": cap, "scope_id": scope_id})
+    from ..permissions import forget_grants
+    forget_grants()
     flash("Capability granted.", "ok")
     return redirect(url_for("admin.users"))
 
@@ -164,6 +166,8 @@ def revoke(grant_id):
     with db:
         db.execute("UPDATE user_grants SET revoked_at = ? WHERE id = ?", (now_iso(), grant_id))
         audit.record(db, g.user["id"], "grant.revoke", "user_grant", grant_id)
+    from ..permissions import forget_grants
+    forget_grants()
     flash("Grant revoked.", "ok")
     return redirect(url_for("admin.users"))
 

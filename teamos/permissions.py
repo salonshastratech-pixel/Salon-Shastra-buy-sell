@@ -65,17 +65,34 @@ def role_has(role: str, capability: str) -> bool:
     return capability in ROLE_CAPABILITIES.get(role, set())
 
 
+def _active_grants(db, user_id: int) -> list[dict]:
+    """All of a person's active grants. Read once per page view: a menu checks dozens of capabilities, and each
+    separate lookup was a round trip to the database (~75 ms each)."""
+    from flask import g, has_request_context
+    sql = ("SELECT capability, scope_type, scope_id FROM user_grants WHERE user_id = ? "
+           "AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)")
+    if not has_request_context():
+        return db.all(sql, (user_id, now_iso()))
+    cache = g.setdefault("_grants", {})
+    key = (id(db), user_id)
+    if key not in cache:
+        cache[key] = db.all(sql, (user_id, now_iso()))
+    return cache[key]
+
+
+def forget_grants() -> None:
+    """After a grant is added or revoked inside a page view."""
+    from flask import g, has_request_context
+    if has_request_context():
+        g.pop("_grants", None)
+
+
 def user_can(db, user: dict | None, capability: str, scope_type: str | None = None, scope_id: int | None = None) -> bool:
     if not user or not user.get("is_active"):
         return False
     if role_has(user["role"], capability):
         return True
-    now = now_iso()
-    grants = db.all(
-        "SELECT scope_type, scope_id FROM user_grants WHERE user_id = ? AND capability = ? "
-        "AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)",
-        (user["id"], capability, now),
-    )
+    grants = [gr for gr in _active_grants(db, user["id"]) if gr["capability"] == capability]
     for gr in grants:
         if gr["scope_type"] is None:
             return True

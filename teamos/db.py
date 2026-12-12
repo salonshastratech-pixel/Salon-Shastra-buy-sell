@@ -61,6 +61,15 @@ ID_TYPES = {
 }
 
 
+_WRITE_WORDS = re.compile(r"\b(INSERT|UPDATE|DELETE|FOR\s+UPDATE|NEXTVAL|SETVAL|PG_ADVISORY|PG_TRY_ADVISORY|RANDOM)\b",
+                          re.I)
+
+
+def _is_read(sql: str) -> bool:
+    """A plain read whose answer cannot change by asking again (no writes, locks or random values)."""
+    return sql.lstrip()[:6].upper() == "SELECT" and not _WRITE_WORDS.search(sql)
+
+
 class Database:
     def __init__(self, url: str, conn=None):
         self.url = url
@@ -96,6 +105,10 @@ class Database:
             raise ValueError("Unsupported DATABASE_URL: " + url)
         self._tx_depth = 0
         self._after_commit = []
+        # Page views only (get_db turns it on): the same read asked twice in one page view is answered from memory
+        # instead of another round trip to the database (~75 ms each). Any write empties it, so a page never reads
+        # its own stale data.
+        self._memo: dict | None = None
 
     def after_commit(self, fn) -> None:
         """Run fn() once the current transaction has committed (at once when none is open; dropped on rollback)."""
@@ -113,6 +126,8 @@ class Database:
 
     def execute(self, sql: str, params: Iterable[Any] = ()):
         params = tuple(params)
+        if self._memo and not _is_read(sql):
+            self._memo.clear()
         if _SQL_LOG:
             _log_sql(self.url, sql, params)
         cur = self.conn.execute(self._sql(sql), params)
@@ -128,15 +143,42 @@ class Database:
                     d[k] = int(v) if v == v.to_integral_value() else float(v)
         return d
 
+    def _fetch(self, sql: str, params, many: bool):
+        params = tuple(params)
+        key = None
+        if self._memo is not None and _is_read(sql):
+            key = (many, sql, params)
+            try:
+                if key in self._memo:
+                    return self._memo[key]
+            except TypeError:  # a parameter that cannot be a key (a list …): no memory for this read
+                key = None
+        cur = self.execute(sql, params)
+        res = cur.fetchall() if many else cur.fetchone()
+        if key is not None:
+            if len(self._memo) > 500:
+                self._memo.clear()
+            self._memo[key] = res
+        return res
+
+    def counts(self, queries: list[tuple[str, Iterable[Any]]]) -> list[int]:
+        """Several single-number reads (SELECT COUNT(*) …) in ONE round trip to the database, in order."""
+        if not queries:
+            return []
+        sql = "SELECT " + ", ".join(f"({q}) AS c{i}" for i, (q, _) in enumerate(queries))
+        params = [x for _, p in queries for x in p]
+        row = self.one(sql, params) or {}
+        return [row.get(f"c{i}") or 0 for i in range(len(queries))]
+
     def all(self, sql: str, params: Iterable[Any] = ()) -> list[dict]:
-        return [self._row(r) for r in self.execute(sql, params).fetchall()]
+        return [self._row(r) for r in self._fetch(sql, params, True)]
 
     def one(self, sql: str, params: Iterable[Any] = ()) -> dict | None:
-        row = self.execute(sql, params).fetchone()
+        row = self._fetch(sql, params, False)
         return self._row(row) if row is not None else None
 
     def scalar(self, sql: str, params: Iterable[Any] = ()):
-        row = self.execute(sql, params).fetchone()
+        row = self._fetch(sql, params, False)
         if row is None:
             return None
         return list(self._row(row).values())[0]
@@ -278,6 +320,7 @@ def get_db() -> Database:
         url = current_app.config["DATABASE_URL"]
         conn = _take_pg(url) if url.startswith(("postgresql://", "postgres://")) else None
         g.db = Database(url, conn=conn) if conn is not None else Database(url)
+        g.db._memo = {}
     return g.db
 
 
