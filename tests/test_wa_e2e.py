@@ -274,13 +274,13 @@ def test_seminar_ad_lead_gets_the_seminar_details_and_lands_in_the_academy(wa, d
     meena = Phone(wa, db, "919300550091", "Meena")
     got = meena.say("Hi mam I want to join an online seminar")
     assert got["template_key"] == "flow:seminar_info"
-    assert "Mummy Mask Facial" in got["body"] and "₹499" in got["body"] and "15th December" in got["body"]
+    assert "Mummy Mask Facial" in got["body"] and "₹499" in got["body"] and "Dec" in got["body"]
     assert "Online" in got["body"] and "e-certificate" in got["body"]
     assert "78939 30002" in got["body"] and "Register now" in got["body"]
     lead = db.one("SELECT * FROM academy_leads WHERE phone_normalized = '+919300550091'")
     assert lead, "the seminar enquiry becomes an Academy lead"
-    meena.tap("seminar_info", "Register now")                       # until the payment link is set: a call-back
-    assert meena.last()["template_key"] == "flow:callback_booked"
+    paid = meena.tap("seminar_info", "Register now")               # the Cashfree payment link
+    assert paid["template_key"] == "flow:text" and "payments.cashfree.com/forms/zionseminar" in paid["body"]
 
 
 def test_more_info_strangers_can_pick_the_seminar_from_the_first_menu(wa, db):

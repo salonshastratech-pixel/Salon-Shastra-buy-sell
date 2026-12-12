@@ -40,9 +40,9 @@ CATEGORY_MENU = {"seller": "seller_menu", "buyer": "buyer_menu", "academy": "aca
 ACTIONS = {"step": "Open another step", "category": "Choose category (creates the lead)",
            "form": "Send their form link", "deck": "Send the Franchise & Partnership Models (investors)",
            "callback": "Book a call-back with their advisor", "advisor": "Show their advisor's number",
-           "url": "Send a web link"}
+           "url": "Send a web link", "register": "Seminar: send the payment link (or book a call-back)"}
 MENU_WORDS = {"hi", "hii", "hiii", "hello", "hey", "menu", "start over", "info", "details", "help", "options",
-              "namaste", "hai", "helo"}
+              "namaste", "hai", "helo", "restart", "start", "main menu", "start again"}
 NOT_INTERESTED = {"not interested", "no thanks", "no thank you", "not now", "no", "not intrested", "dont call",
                   "don't call", "do not call"}
 INTERESTED = {"yes", "interested", "call me", "yes please", "call", "please call", "call back", "callback", "ok call"}
@@ -90,18 +90,40 @@ DEFAULT_STEPS = [
      "managers in good salons across the city.\n\nShare your profile and our team will call you with matching "
      "openings.", "buttons", None, [("Quick details", "step", "job_q_role"), ("Full profile form", "form", ""),
                                      ("Talk to our team", "callback", "")]),
-    # the online masterclass promoted on Meta ads (Academy; flyer: static/brand/wa/seminar_info.jpg). "Register
-    # now" books a call-back until the payment link is set (Auto-replies → this step → button action "web link").
+    # the online masterclass promoted on Meta ads (Academy; flyer: static/brand/wa/seminar_info.jpg). The date and fee
+    # come from the seminar batch (Academy → Courses & batches); "Register now" sends its payment link (or books a
+    # call-back while no link is set). Questions go to the seminar_faq list.
     ("seminar_info", "academy", "Seminar details", "Hello {name}! 🎓 Thank you for your interest in our *Online "
      "Masterclass* by *Zion Beauty Solutions & Academy*:\n*Mummy Mask Facial, EMS Microcurrent Fingers & Dark Circles "
-     "Treatment*\n\n📅 *15th December* · 💻 Live online class\n💰 *Now only ₹499* (regular ₹1,999)\n\n"
+     "Treatment*\n\n📅 *{seminar_when}* · 💻 Live online class\n💰 *Now only {seminar_fee}* (regular ₹1,999)\n\n"
      "*What you'll learn*\n✨ Mummy Mask Facial — instant brightening, deep detox & tightening, more collagen\n"
      "⚡ EMS Microcurrent Fingers — non-invasive face lift, lifts & defines facial contours\n"
      "👁️ Dark Circles Treatment — less dark circles & puffiness, brighter eyes\n\n"
      "✅ Live step-by-step demo · professional techniques · live doubt clearing · *e-certificate*\n"
      "🎁 Students get the Mummy Mask, EMS device & Dark Circles device at the best price in the market\n\n"
-     "📞 Registration: *78939 30002*\n⏳ Limited seats — tap *Register now*.", "buttons", None,
-     [("Register now", "callback", ""), ("Call me", "callback", ""), ("Other courses", "step", "academy_menu")]),
+     "{seminar_register}📞 Registration help: *78939 30002*\n⏳ Limited seats — tap *Register now*.", "buttons", None,
+     [("Register now", "register", ""), ("Ask a question", "step", "seminar_faq"), ("Call me", "callback", "")]),
+    ("seminar_faq", "academy", "Seminar questions", "Sure, {name} — what would you like to know? 👇", "list",
+     "Questions", [("Date & time", "step", "seminar_time"), ("Is it online?", "step", "seminar_online"),
+                   ("Fee & payment", "step", "seminar_fee"), ("E-certificate", "step", "seminar_cert"),
+                   ("Device offer", "step", "seminar_devices"), ("Register now", "register", ""),
+                   ("Talk to a counsellor", "callback", ""), ("Other courses", "step", "academy_menu")]),
+    ("seminar_time", "academy", "Seminar: date & time", "📅 The masterclass is on *{seminar_when}* — a live online "
+     "class. You pick your day in the registration form.\n\nOnce you register, we send the exact time and your "
+     "joining link here on WhatsApp, with a reminder the day before and 2 hours before. ⏰", "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
+    ("seminar_online", "academy", "Seminar: online?", "💻 Yes — it's a *live online class*. Join from your phone or "
+     "laptop, from anywhere.\n\nYou watch every treatment demonstrated step by step and can clear your doubts live "
+     "with the trainer.", "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
+    ("seminar_fee", "academy", "Seminar: fee", "💰 The fee is *{seminar_fee}* (regular ₹1,999).\n\nTap *Register "
+     "now* and we send you a secure payment link. As soon as you pay, your seat is confirmed here on WhatsApp. ✅",
+     "buttons", None, [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
+    ("seminar_cert", "academy", "Seminar: certificate", "🎓 Yes — every participant receives an *e-certificate* from "
+     "Zion Beauty Solutions & Academy after the class.", "buttons", None,
+     [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
+    ("seminar_devices", "academy", "Seminar: device offer", "🎁 As a participant you can buy the *Mummy Mask*, the "
+     "*EMS Microcurrent Fingers* device and the *Dark Circles* device at the *best price in the market* — your "
+     "counsellor shares the details after the class.", "buttons", None,
+     [("Register now", "register", ""), ("Another question", "step", "seminar_faq")]),
     # questions: the prospect's next message is saved on their record, then the next question follows
     ("seller_q_salon", "seller", "Q: salon name", "Lovely! What is your salon's name? 💇", "none", None, []),
     ("seller_q_area", "seller", "Q: salon area", "Which area and city is it in? (e.g. Kondapur, Hyderabad)", "none",
@@ -445,8 +467,9 @@ def variables(db, conv, opp, inq, profile_name=None) -> dict:
     first = (name.split() or ["there"])[0]
     if first.lower() in ("whatsapp", "salon"):
         first = "there"
+    from . import academy as AC
     return {"name": first, "advisor": adv["full_name"].split()[0] if adv else "our team",
-            "phone": (W.direct_number(db, adv["id"]) if adv else None) or W.COMPANY_NUMBER}
+            "phone": (W.direct_number(db, adv["id"]) if adv else None) or W.COMPANY_NUMBER, **AC.seminar_vars(db)}
 
 
 def send_step(db, conv: dict, key: str, profile_name: str | None = None, force: bool = False) -> int:
@@ -457,6 +480,9 @@ def send_step(db, conv: dict, key: str, profile_name: str | None = None, force: 
     if not force and conv.get("flow_step") == key and (conv.get("flow_at") or "") >= to_iso(
             now_utc() - timedelta(hours=REPEAT_H)) and key in ("start", "after_hours"):
         return 0
+    if key == "seminar_info":                  # whoever sees the seminar details is a seminar lead in the Academy
+        from . import academy as AC
+        AC.seminar_lead(db, conv, profile_name)
     opp, inq = _contact_bits(db, conv)
     v = variables(db, conv, opp, inq, profile_name)
     prov = messaging.provider(I._config())
@@ -681,6 +707,30 @@ def do_action(db, conv, action: str, target: str, label: str, profile_name=None)
         send_step(db, conv, "advisor", profile_name, force=True)
     elif action == "url":
         _text(db, conv, f"{label}: {target}", opp)
+    elif action == "register":
+        _register(db, conv, profile_name)
+
+
+def _register(db, conv, profile_name) -> None:
+    """Seminar "Register now": the payment link of the session (a hot lead + a task to confirm the payment), or a
+    call-back from the counsellor while no payment link is set."""
+    from . import academy as AC
+    lid = AC.seminar_lead(db, conv, profile_name)
+    opp, inq = _contact_bits(db, conv)
+    link = AC.seminar_register_link(db, lid)
+    if not link or not inq:
+        _note(db, opp, inq, "Wants to register for the seminar (no payment link set yet — call them)")
+        _callback(db, conv, opp, inq, profile_name)
+        return
+    v = variables(db, conv, opp, inq, profile_name)
+    _text(db, conv, f"Great, {v['name']}! 🎉 Here is your secure payment link for the masterclass on "
+                    f"*{v['seminar_when']}* ({v['seminar_fee']}):\n{link}\n\nChoose your day in the form. As soon as you pay, "
+                    "your seat is confirmed here on WhatsApp. ✅ Any trouble paying? Reply *call me*.", opp)
+    _note(db, opp, inq, "Sent the seminar payment link on WhatsApp")
+    _task(db, opp, inq, "Seminar: payment link sent — check the payment and enrol them in the batch", "high", 120)
+    if inq.get("owner_id"):
+        T.notify(db, inq["owner_id"], "hot_lead", f"{inq['full_name']} is registering for the seminar — payment "
+                 "link sent", _inq_link(inq))
 
 
 def _text(db, conv, body: str, opp=None) -> None:
@@ -852,7 +902,7 @@ def followups(db, config=None) -> str:
                        "WHERE conversation_id = ?)", (conv["id"],))
             send_step(db, conv, conv["flow_step"], force=True)
             nudged += 1
-        elif not sent_since(["enquiry_followup_direct", "details_pending_direct"]) and \
+        elif not sent_since(["enquiry_followup_direct", "details_pending_direct", "seminar_followup_direct"]) and \
                 _template_followup(db, conv, opp, inq):
             followed += 1
     return f"{nudged} nudged, {followed} followed up with a template"
@@ -882,6 +932,10 @@ def _template_followup(db, conv, opp, inq) -> bool:
     key = "details_pending" if shared else "enquiry_followup"
     keys = [f"{key}_direct"]
     v = {**W.variables_for(db, who, target), "topic": TOPIC.get(kind, "Salon Shastra")}
+    from . import academy as AC
+    if inq and inq.get("_entity") == AC.ENTITY and (conv.get("flow_step") or "").startswith("seminar"):
+        keys = ["seminar_followup_direct"]          # stopped in the seminar flow: the seminar follow-up
+        v["when"] = AC.seminar_vars(db)["seminar_when"]
     t = W.pick(db, keys, v)
     if not t:
         return False

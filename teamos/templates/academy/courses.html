@@ -5,7 +5,7 @@
 
 <div class="card flush"><div class="card-h"><h2>&nbsp;&nbsp;Batches</h2></div>
   <div class="table-wrap"><table class="small"><tr><th>Batch</th><th>Course</th><th>Starts</th><th>Timing</th><th>Enrolled</th><th>Seats left</th><th>Status</th></tr>
-  {% for b in batches %}<tr><td><a href="{{ url_for('academy.batch', batch_id=b.id) }}">{{ b.name }}</a></td><td>{{ b.course_name }}</td><td>{{ b.start_date or '—' }}</td><td>{{ b.timing or '—' }}</td><td>{{ b.enrolled }}</td><td>{{ b.seats_left if b.seats_left is not none else '—' }}</td><td><span class="badge {{ 'ok' if b.status == 'running' else 'info' if b.status == 'upcoming' else 'grey' }}">{{ b.status }}</span></td></tr>
+  {% for b in batches %}<tr><td><a href="{{ url_for('academy.batch', batch_id=b.id) }}">{{ b.name }}</a>{% if b.is_seminar %} <span class="badge info">seminar</span>{% endif %}</td><td>{{ b.course_name }}</td><td>{{ b.start_date or '—' }}{% if b.starts_at %} · {{ b.starts_at|ist('%I:%M %p') }}{% endif %}</td><td>{{ b.timing or '—' }}</td><td>{{ b.enrolled }}</td><td>{{ b.seats_left if b.seats_left is not none else '—' }}</td><td><span class="badge {{ 'ok' if b.status == 'running' else 'info' if b.status == 'upcoming' else 'grey' }}">{{ b.status }}</span></td></tr>
   {% else %}<tr><td colspan="7" class="empty">No batches yet.</td></tr>{% endfor %}</table></div></div>
 
 {% if can_edit %}
@@ -18,6 +18,9 @@
     <div class="field"><label>Timing</label><input name="timing" placeholder="Mon–Sat, 10 am – 4 pm"></div>
     <div class="field"><label>Seats</label><input name="seats" inputmode="numeric" placeholder="15"></div>
     <div class="field"><label>Trainer</label><input name="trainer"></div>
+    <div class="field"><label>Start time <span class="small muted">— seminars</span></label><input type="time" name="start_time"></div>
+    <div class="field"><label>Joining link <span class="small muted">— live class (Zoom / Meet)</span></label><input name="join_link" placeholder="https://"></div>
+    <div class="field"><label>Payment link <span class="small muted">— sent on “Register now”</span></label><input name="pay_link" placeholder="https://"></div>
   </div>
   <button class="btn primary">Add batch</button></form>
 {% endif %}
@@ -32,6 +35,7 @@
     <div class="field"><label>Total fee (₹)</label><input name="fee_total" inputmode="numeric" value="{{ c.fee_total or '' }}"></div>
     <div class="field"><label>Registration (₹)</label><input name="registration_fee" inputmode="numeric" value="{{ c.registration_fee or 5000 }}"></div>
     <div class="field"><label>On / off</label><select name="is_active"><option value="1">On</option><option value="0" {{ 'selected' if not c.is_active }}>Off</option></select></div>
+    <div class="field"><label class="check"><input type="checkbox" name="is_seminar" value="1" {{ 'checked' if c.is_seminar }}> Seminar / masterclass <span class="small muted">— WhatsApp reminders &amp; thank-you</span></label></div>
     <div class="field full"><label>Talking points for counsellors <span class="small muted">— one per line; shown in “What to say”</span></label><textarea name="pitch" rows="4">{{ c.pitch or '' }}</textarea></div>
     <div class="field full"><button class="btn">Save course</button></div></form>
   {% else %}<p class="small">{{ c.pitch|replace('\n', ' · ') if c.pitch else '' }}</p>{% endif %}

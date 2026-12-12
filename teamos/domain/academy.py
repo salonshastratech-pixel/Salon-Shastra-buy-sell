@@ -131,7 +131,8 @@ def save_course(db, actor, course_id: int | None, f) -> int:
            "duration_days": _int(f.get("duration_days")), "fee_total": _money(f.get("fee_total")),
            "registration_fee": _money(f.get("registration_fee")) or 5000,
            "pitch": (f.get("pitch") or "").strip()[:3000] or None,
-           "is_active": 0 if f.get("is_active") == "0" else 1, "updated_at": now_iso()}
+           "is_active": 0 if f.get("is_active") == "0" else 1, "is_seminar": 1 if f.get("is_seminar") else 0,
+           "updated_at": now_iso()}
     with db:
         if course_id:
             db.update("academy_courses", course_id, row)
@@ -157,6 +158,15 @@ def save_batch(db, actor, batch_id: int | None, f) -> int:
     row = {"course_id": cid, "name": name[:120], "start_date": start, "end_date": (f.get("end_date") or "")[:10] or None,
            "timing": (f.get("timing") or "").strip()[:80] or None, "seats": _int(f.get("seats")),
            "trainer": (f.get("trainer") or "").strip()[:80] or None, "status": status, "updated_at": now_iso()}
+    t = (f.get("start_time") or "").strip()[:5]
+    if t and not re.fullmatch(r"\d{1,2}:\d{2}", t):
+        raise ValidationError({"start_time": "Write the start time like 11:00 or 18:30."})
+    row["starts_at"] = to_iso(datetime.fromisoformat(f"{start}T{t.zfill(5)}:00+05:30")) if t and start else None
+    for k in ("join_link", "pay_link"):
+        v = (f.get(k) or "").strip()[:500]
+        if v and not v.startswith(("http://", "https://")):
+            raise ValidationError({k: "Paste the full link, starting with https://"})
+        row[k] = v or None
     with db:
         if batch_id:
             db.update("academy_batches", batch_id, row)
@@ -167,7 +177,7 @@ def save_batch(db, actor, batch_id: int | None, f) -> int:
 
 
 def batches(db, include_done: bool = False) -> list[dict]:
-    rows = db.all("SELECT b.*, c.name AS course_name, (SELECT COUNT(*) FROM academy_enrolments e WHERE e.batch_id = b.id "
+    rows = db.all("SELECT b.*, c.name AS course_name, c.is_seminar, (SELECT COUNT(*) FROM academy_enrolments e WHERE e.batch_id = b.id "
                   "AND e.status <> 'dropped') AS enrolled FROM academy_batches b JOIN academy_courses c ON "
                   "c.id = b.course_id " + ("" if include_done else "WHERE b.status IN ('upcoming', 'running') ") +
                   "ORDER BY COALESCE(b.start_date, '9999'), b.id")
@@ -619,6 +629,9 @@ def enrol(db, actor, lead: dict, f) -> int:
     from . import wa_auto as W
     if W.enabled(db, W.STAGE) and lead.get("phone_normalized"):
         try:
+            if is_seminar_course(db, b["course_id"]):       # a seminar seat: the confirmation with the date / time
+                seminar_registered(db, eid)
+                return eid
             who = db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (lead["counsellor_id"],)) or actor
             r = W._send(db, who, _target(db, lead, who), ["enrolled_welcome_direct"])
             W.tell(r)
@@ -726,3 +739,234 @@ def _due_total(db) -> int:
                   "p.lead_id = e.lead_id) AS paid FROM academy_enrolments e WHERE e.status = 'active' AND e.fee_total "
                   "IS NOT NULL")
     return sum(max((r["fee_total"] or 0) - (r["discount"] or 0) - (r["paid"] or 0), 0) for r in rows)
+
+
+# -- seminars / masterclasses ----------------------------------------------------------------------------------
+# A seminar is an Academy course marked is_seminar; each batch is one session (date, start time, the live-class
+# joining link and the payment link). WhatsApp enquiries become Academy leads on that course; paying = enrolling in
+# the batch. Automatic messages (all with the counsellor's own number): confirmation on registration, a reminder the
+# day before and ~2 hours before (with the joining link), and a thank-you with the e-certificate and device offer.
+SEMINAR = {"name": "Online Masterclass: Mummy Mask Facial, EMS Microcurrent Fingers & Dark Circles Treatment",
+           "short_name": "Masterclass", "fee": 499,
+           "pitch": "Live online class by Zion Beauty Solutions & Academy\nMummy Mask Facial: instant brightening, "
+                    "detox & tightening, collagen\nEMS Microcurrent Fingers: non-invasive face lift, defines contours\n"
+                    "Dark Circles Treatment: less dark circles & puffiness, brighter eyes\nLive demo, doubt clearing, "
+                    "e-certificate\nStudents get the devices at the best price\nNow ₹499 (regular ₹1,999)",
+           "dates": ["2026-12-15", "2026-12-16", "2026-12-17"],       # one session a day; they choose in the form
+           "pay_link": "https://payments.cashfree.com/forms/zionseminar"}
+SEMINAR_REMIND_H = (26, 2)         # reminders this many hours before the start
+SEMINAR_THANKS_AFTER_H = 3          # the thank-you goes this long after the start (in working hours)
+
+
+def ensure_seminar(db) -> int:
+    """The current masterclass as a course + its batch (made once; an admin's edits are kept). Returns course id."""
+    ensure_courses(db)
+    cid = db.scalar("SELECT id FROM academy_courses WHERE is_seminar = 1 ORDER BY id DESC LIMIT 1")
+    if cid:
+        return cid
+    now = now_iso()
+    with db:
+        cid = db.insert("academy_courses", {"name": SEMINAR["name"], "short_name": SEMINAR["short_name"],
+                                            "duration_days": 1, "fee_total": SEMINAR["fee"],
+                                            "registration_fee": SEMINAR["fee"], "pitch": SEMINAR["pitch"],
+                                            "is_active": 1, "is_seminar": 1, "created_at": now, "updated_at": now,
+                                            "position": (db.scalar("SELECT MAX(position) FROM academy_courses") or 0)
+                                            + 1})
+        for d in SEMINAR["dates"]:
+            db.insert("academy_batches", {"course_id": cid, "name": datetime.fromisoformat(d).strftime("%d %b")
+                                          + " · Live online", "start_date": d, "end_date": d, "timing": "Live online",
+                                          "status": "upcoming", "pay_link": SEMINAR["pay_link"],
+                                          "created_at": now, "updated_at": now})
+    return cid
+
+
+def is_seminar_course(db, course_id) -> bool:
+    return bool(course_id and db.scalar("SELECT is_seminar FROM academy_courses WHERE id = ?", (course_id,)))
+
+
+def next_seminar(db, course_id: int | None = None) -> dict | None:
+    """The next upcoming seminar session (of this course, or any), with its course's fee."""
+    today = datetime.now(IST).date().isoformat()
+    return db.one("SELECT b.*, c.name AS course_name, c.fee_total FROM academy_batches b JOIN academy_courses c ON "
+                  "c.id = b.course_id WHERE c.is_seminar = 1 AND c.is_active = 1 AND b.status IN ('upcoming', "
+                  "'running') AND (b.start_date IS NULL OR b.start_date >= ?)" + (" AND c.id = ?" if course_id else "")
+                  + " ORDER BY COALESCE(b.start_date, '9999'), b.id LIMIT 1", (today, course_id) if course_id
+                  else (today,))
+
+
+def seminar_start(b: dict) -> datetime | None:
+    """When the session starts (UTC), if its time is known."""
+    if b.get("starts_at"):
+        return datetime.fromisoformat(b["starts_at"].replace("Z", "+00:00"))
+    return None
+
+
+def seminar_when(b: dict | None) -> str:
+    """'Tue 15 Dec, 11:00 AM' — or 'Tue 15 Dec' while the time is not set."""
+    if not b:
+        return "the date we share with you"
+    st = seminar_start(b)
+    if st:
+        return fmt_ist(to_iso(st), "%a %d %b, %I:%M %p")
+    if b.get("start_date"):
+        return datetime.fromisoformat(b["start_date"]).strftime("%a %d %b")
+    return "the date we share with you"
+
+
+def seminar_sessions(db) -> list[dict]:
+    """The upcoming sessions of the current seminar (one course, one or more days)."""
+    b = next_seminar(db)
+    if not b:
+        return []
+    today = datetime.now(IST).date().isoformat()
+    return db.all("SELECT * FROM academy_batches WHERE course_id = ? AND status IN ('upcoming', 'running') AND "
+                  "(start_date IS NULL OR start_date >= ?) ORDER BY COALESCE(start_date, '9999'), id",
+                  (b["course_id"], today))
+
+
+def seminar_dates(db) -> str:
+    """'Tue 15 Dec, 11:00 AM' for one session; '15, 16 or 17 Dec (choose your day)' for several."""
+    rows = seminar_sessions(db)
+    if len(rows) <= 1:
+        return seminar_when(rows[0]) if rows else "15th December"
+    days = [datetime.fromisoformat(r["start_date"]) for r in rows if r.get("start_date")]
+    if not days:
+        return seminar_when(rows[0])
+    if len({d.strftime("%b %Y") for d in days}) == 1:
+        nums = [str(d.day) for d in days]
+        txt = (", ".join(nums[:-1]) + " or " + nums[-1]) + days[0].strftime(" %b")
+    else:
+        parts = [d.strftime("%d %b").lstrip("0") for d in days]
+        txt = ", ".join(parts[:-1]) + " or " + parts[-1]
+    return txt + " (choose your day)"
+
+
+def seminar_vars(db) -> dict:
+    """Placeholders for the WhatsApp seminar steps: {seminar_when} {seminar_fee} {seminar_register} (the payment
+    link line, empty while no link is set)."""
+    b = next_seminar(db)
+    return {"seminar_when": seminar_dates(db),
+            "seminar_fee": format_inr(b["fee_total"]) if b and b.get("fee_total") else "₹499",
+            "seminar_register": f"👉 *Register & pay:* {b['pay_link']}\n" if b and b.get("pay_link") else ""}
+
+
+def seminar_lead(db, conv: dict, profile_name: str | None, from_ad: str | None = None) -> int | None:
+    """Someone asked about the seminar on WhatsApp: an Academy lead on the seminar course (once), first call within
+    10 minutes. An existing learner keeps their record; the seminar interest is noted on it."""
+    cid = ensure_seminar(db)
+    existing = find_by_phone(db, conv["phone"])
+    lid = existing["id"] if existing else lead_from_whatsapp(db, conv, profile_name, from_ad)
+    if not lid:
+        return None
+    lead = db.one("SELECT * FROM academy_leads WHERE id = ?", (lid,))
+    if not lead["course_id"] or not existing:
+        db.update("academy_leads", lid, {"course_id": cid, "temperature": "hot", "updated_at": now_iso(),
+                                         "source_detail": ("Click-to-WhatsApp ad: " + from_ad) if from_ad else
+                                         "Asked about the seminar on WhatsApp"})
+    if not db.scalar("SELECT COUNT(*) FROM activities WHERE entity_type = ? AND entity_id = ? AND body LIKE "
+                     "'Seminar enquiry%'", (ENTITY, lid)):
+        T.add_activity(db, None, ENTITY, lid, "system", "Seminar enquiry on WhatsApp — sent the masterclass details")
+    return lid
+
+
+def seminar_register_link(db, lead_id: int | None) -> str | None:
+    """The payment link of the seminar this learner asked about (or the next one)."""
+    lead = db.one("SELECT course_id FROM academy_leads WHERE id = ?", (lead_id,)) if lead_id else None
+    cid = lead["course_id"] if lead and is_seminar_course(db, lead["course_id"]) else None
+    b = next_seminar(db, cid) or next_seminar(db)
+    return (b or {}).get("pay_link") or None
+
+
+def _seminar_send(db, enrol: dict, keys: list[str], extra: dict) -> bool:
+    from . import wa_auto as W
+    lead = db.one("SELECT * FROM academy_leads WHERE id = ?", (enrol["lead_id"],))
+    if not lead or not lead.get("phone_normalized"):
+        return False
+    who = db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (lead["counsellor_id"],)) or db.one(
+        "SELECT * FROM users WHERE role = 'super_admin' AND is_active = 1 ORDER BY id LIMIT 1")
+    if not who:
+        return False
+    target = _target(db, lead, who)
+    if target["do_not_contact"]:
+        return False
+    r = W._send(db, who, target, keys, extra)
+    if r.get("status") == "sent":
+        T.add_activity(db, None, ENTITY, lead["id"], "system", f"WhatsApp sent: “{r['label']}”")
+        return True
+    return False
+
+
+def _seminar_sent(db, lead_id: int, key: str, since: str) -> bool:
+    """Was this seminar message already sent to the learner (since the given time)?"""
+    return bool(db.scalar("SELECT COUNT(*) FROM activities WHERE entity_type = ? AND entity_id = ? AND at >= ? AND "
+                          "body LIKE ?", (ENTITY, lead_id, since, f"%[{key}]%")))
+
+
+def seminar_registered(db, enrolment_id: int) -> bool:
+    """Paid / enrolled in a seminar session: the confirmation with the date (and time, if set)."""
+    e = db.one("SELECT e.*, b.start_date, b.starts_at, b.join_link FROM academy_enrolments e JOIN academy_batches b ON "
+               "b.id = e.batch_id WHERE e.id = ?", (enrolment_id,))
+    if not e:
+        return False
+    ok = _seminar_send(db, e, ["seminar_registered_direct"], {"when": seminar_when(e)})
+    if ok:
+        T.add_activity(db, None, ENTITY, e["lead_id"], "system", "[seminar_registered] seat confirmed on WhatsApp")
+    return ok
+
+
+def seminar_nudges(db, config=None) -> str:
+    """Every 15 minutes: reminders before each seminar session (with the joining link) and the thank-you after.
+    A missing joining link is flagged to the counsellors a day ahead instead of sending a reminder without it."""
+    from . import automations as A
+    if A.quiet_now(db, config):
+        return "quiet hours"
+    now = now_utc()
+    sent = {"reminders": 0, "thanks": 0, "flagged": 0}
+    rows = db.all("SELECT b.*, c.name AS course_name FROM academy_batches b JOIN academy_courses c ON c.id = "
+                  "b.course_id WHERE c.is_seminar = 1 AND b.status IN ('upcoming', 'running') AND b.start_date >= ?",
+                  ((now - timedelta(days=2)).date().isoformat(),))
+    for b in rows:
+        start = seminar_start(b) or datetime.fromisoformat(b["start_date"] + "T10:00:00+05:30")
+        hours = (start - now).total_seconds() / 3600
+        people = db.all("SELECT * FROM academy_enrolments WHERE batch_id = ? AND status IN ('active', 'completed')",
+                        (b["id"],))
+        if not people:
+            continue
+        since = to_iso(now - timedelta(days=3))
+        for lead_h in SEMINAR_REMIND_H:
+            key = f"seminar_reminder_{lead_h}h"
+            if not (lead_h - 2 <= hours <= lead_h) or (lead_h == 2 and not seminar_start(b)):
+                continue                       # the 2-hour reminder needs a known start time
+            if not b.get("join_link"):
+                flag = f"seminar_link_missing:{b['id']}:{lead_h}"
+                if not db.scalar("SELECT key FROM automation_settings WHERE key = ?", (flag,)):
+                    for u in {p_lead["counsellor_id"] for p_lead in db.all(
+                            "SELECT counsellor_id FROM academy_leads WHERE id IN (" + ",".join("?" * len(people)) + ")",
+                            [p["lead_id"] for p in people]) if p_lead["counsellor_id"]}:
+                        T.notify(db, u, "assignment", f"Add the joining link for “{b['name']}” — the reminder "
+                                 "WhatsApp waits for it", f"/academy/batches/{b['id']}")
+                    db.insert("automation_settings", {"key": flag, "enabled": 0, "note": "seminar link missing",
+                                                      "updated_at": now_iso()})
+                    sent["flagged"] += 1
+                continue
+            for p in people:
+                if _seminar_sent(db, p["lead_id"], key, since):
+                    continue
+                if _seminar_send(db, p, ["seminar_reminder_direct"], {"when": seminar_when(b),
+                                                                       "link": b["join_link"]}):
+                    T.add_activity(db, None, ENTITY, p["lead_id"], "system", f"[{key}] reminder sent")
+                    sent["reminders"] += 1
+        if -48 <= hours <= -SEMINAR_THANKS_AFTER_H:
+            for p in people:
+                if _seminar_sent(db, p["lead_id"], "seminar_thanks", since):
+                    continue
+                if _seminar_send(db, p, ["seminar_thanks_direct"], {}):
+                    T.add_activity(db, None, ENTITY, p["lead_id"], "system", "[seminar_thanks] thank-you sent")
+                    sent["thanks"] += 1
+                    lead = db.one("SELECT * FROM academy_leads WHERE id = ?", (p["lead_id"],))
+                    if lead and lead.get("counsellor_id"):   # the device offer and the next course: a call
+                        T.create_task(db, None, title=f"Call {lead['full_name']} — attended the masterclass: offer "
+                                      "the devices and our courses", assignee_id=lead["counsellor_id"],
+                                      due_at=T.first_contact_due(60 * 18), task_type="call", priority="normal",
+                                      entity_type=ENTITY, entity_id=lead["id"])
+    return f"seminar reminders {sent['reminders']}, thank-yous {sent['thanks']}, missing links flagged {sent['flagged']}"

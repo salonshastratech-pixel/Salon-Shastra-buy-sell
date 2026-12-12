@@ -23,6 +23,7 @@ from .errors import PermissionDenied, ValidationError
 SERVICE_WINDOW_H = 24          # provider's customer-service window for free-text replies
 COLLISION_MIN = 30             # warn if a colleague messaged this person in the last 30 minutes
 DAILY_CAP = 3                  # max outbound messages per contact per 24 h (proposal, D-43)
+CAP_EXEMPT = {"seminar_registered_direct", "seminar_reminder_direct"}   # a booking's own confirmation / joining link
 MARKETING_DAYS = 7             # max one marketing message per contact per 7 days (proposal, D-43)
 OPT_OUT_WORDS = {"stop", "unsubscribe", "stop messages", "opt out", "optout"}
 OPT_IN_WORDS = {"start", "unstop"}
@@ -308,6 +309,8 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
         body = messaging.render(t["body"], variables)
         stored = messaging.render(t["body"], {**variables, **(stored_variables or {})})
         blocks, warns = check_send(db, actor, contact_id, category)
+        if template_key in CAP_EXEMPT:      # the class they paid for: its reminder is never held back by the cap
+            blocks = [b for b in blocks if not b.startswith("already messaged")]
     if blocks:
         audit.record(db, actor["id"] if actor else None, "message.blocked", "contact", contact_id,
                      {"reasons": blocks, "template": template_key}, outcome="denied")
@@ -553,10 +556,11 @@ def meta_error_text(errors: list | None) -> str | None:
     return (nice + f" (Meta {code})") if nice else (e.get("title") or e.get("message") or f"Meta error {code}")
 
 
-def apply_status(db, provider_message_id: str, status: str, error: str | None = None) -> bool:
+def apply_status(db, provider_message_id: str, status: str, error: str | None = None) -> bool | None:
+    """True = applied; False = nothing new (a repeat or an older status); None = no such message (yet)."""
     m = db.one("SELECT * FROM messages WHERE provider_message_id = ?", (provider_message_id,))
     if not m:
-        return False
+        return None
     if status == "failed":
         db.update("messages", m["id"], {"status": "failed", "error": (error or "Provider reported failure")[:300],
                                         "status_at": now_iso()})
@@ -629,7 +633,9 @@ def process_event(db, ev: dict) -> None:
             outcome = "processed"
         else:
             err = meta_error_text(body.get("errors"))
-            outcome = "processed" if apply_status(db, body.get("id"), body.get("status"), err) else "ignored"
+            done = apply_status(db, body.get("id"), body.get("status"), err)
+            # Meta often reports "sent / delivered" before our send has been saved: keep it and try again shortly
+            outcome = "processed" if done else ("received" if done is None else "ignored")
         db.update("webhook_events", ev["id"], {"status": outcome, "attempts": ev["attempts"] + 1,
                                                "processed_at": now_iso(), "error": None})
     except Exception as e:  # noqa: BLE001 — keep the event and its error for a visible retry
@@ -637,12 +643,28 @@ def process_event(db, ev: dict) -> None:
                                                "error": f"{type(e).__name__}: {e}"[:500]})
 
 
-def retry_failed_events(db) -> str:
+WAIT_DAYS = 3     # a delivery receipt whose message never turns up is let go after this
+
+
+def retry_failed_events(db, reapply_days: int = 0) -> str:
+    """Failed events again; receipts that came before their message was saved (left "received") matched now.
+    reapply_days: also re-read receipts marked ignored in that many days (once, after the timing fix)."""
     n = 0
     for ev in db.all("SELECT * FROM webhook_events WHERE status = 'failed' AND attempts < 5"):
         process_event(db, ev)
         n += 1
-    return f"retried {n} webhook event(s)"
+    since = to_iso(now_utc() - timedelta(days=WAIT_DAYS))
+    states = ("received", "ignored") if reapply_days else ("received",)
+    floor = to_iso(now_utc() - timedelta(days=max(reapply_days, WAIT_DAYS)))
+    matched = 0
+    for ev in db.all("SELECT * FROM webhook_events WHERE kind = 'status' AND status IN (" + ",".join("?" * len(states))
+                     + ") AND received_at >= ? ORDER BY id", (*states, floor)):
+        process_event(db, ev)
+        st = db.scalar("SELECT status FROM webhook_events WHERE id = ?", (ev["id"],))
+        matched += st == "processed"
+        if st == "received" and ev["received_at"] < since:
+            db.update("webhook_events", ev["id"], {"status": "ignored"})   # never ours (e.g. sent from a phone)
+    return f"retried {n} webhook event(s), matched {matched} delivery receipt(s)"
 
 
 # -- Staff actions on conversations -------------------------------------------------------------

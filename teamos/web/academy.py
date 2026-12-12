@@ -142,7 +142,8 @@ def batch(batch_id):
     b = next((x for x in A.batches(db, include_done=True) if x["id"] == batch_id), None)
     if not b:
         abort(404)
-    return render_template("academy/batch.html", b=b, roster=A.batch_roster(db, batch_id))
+    return render_template("academy/batch.html", b=b, roster=A.batch_roster(db, batch_id),
+                           courses=A.courses(db, active_only=False), can_edit=user_can(db, g.user, "settings.manage"))
 
 
 @bp.route("/import", methods=["GET", "POST"])

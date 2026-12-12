@@ -75,7 +75,7 @@ DEFAULT_INTENTS = [
       "register for seminar", "join online seminar", "workshop details", "when is the seminar", "seminar date and time",
       "mummy mask facial", "mummy mask facial seminar", "ems microcurrent", "microcurrent fingers",
       "dark circles treatment", "dark circle treatment seminar", "facial seminar", "skin treatment workshop",
-      "where is the seminar", "seminar address", "how to register seminar", "i want to attend the seminar"]),
+      "where is the seminar", "seminar address", "how to register seminar", "i want to attend the seminar", "seminar", "masterclass", "mummy mask", "dark circles", "microcurrent", "ems device", "online masterclass", "15th december class", "zion academy", "seminar link", "seminar payment"]),
     ("job", "Looking for a job in a salon", "job", "category", "job",
      ["job vacancy", "looking for a job", "any openings for stylist", "need work in salon", "hair stylist job",
       "beautician job", "barber job", "salary for stylist", "salon manager job", "naukri chahiye",
@@ -333,7 +333,7 @@ def remove_ad_route(db, actor, route_id: int) -> None:
 def _top_up(db) -> None:
     """Built-in sample sentences added in an update reach intents that already exist (nothing is removed, an admin's
     own sentences stay). Runs once per update."""
-    marker = "intents_topup_v4"
+    marker = "intents_topup_v5"
     if db.scalar("SELECT key FROM automation_settings WHERE key = ?", (marker,)):
         return
     with db:

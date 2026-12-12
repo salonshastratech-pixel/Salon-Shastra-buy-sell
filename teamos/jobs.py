@@ -59,7 +59,8 @@ def schedule_periodic(db) -> None:
     enqueue(db, "lead_time_backfill", dedupe_key="lead_time_backfill:v1")  # once
     enqueue(db, "wa_nudges", dedupe_key="wa_nudges:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
     enqueue(db, "wa_standing", dedupe_key="wa_standing:" + n.strftime("%Y%m%d") + str(n.hour // 6))  # 4 a day
-    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v6")
+    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v7")    # v7: the seminar templates
+    enqueue(db, "webhook_retry", {"reapply_days": 4}, dedupe_key="webhook_reapply:v1")   # once: receipts missed before
     enqueue(db, "wa_templates_check", dedupe_key="wa_templates_check:" + n.strftime("%Y%m%d%H"))  # hourly  # once: new templates go to Meta
     enqueue(db, "batch_resume", dedupe_key="batch_resume:" + ten.strftime("%Y%m%d%H%M"))  # every 10 min
 
@@ -136,6 +137,8 @@ def wa_nudges(db, payload) -> str:
     from .domain import wa_flows as WF
     if WF.enabled(db):
         out += "; " + WF.followups(db, cfg)
+    from .domain import academy as AC
+    out += "; " + AC.seminar_nudges(db, cfg)
     return out
 
 
@@ -318,7 +321,7 @@ def match_refresh(db, payload) -> str:
 @handler("webhook_retry")
 def webhook_retry(db, payload) -> str:
     from .domain import inbox
-    return inbox.retry_failed_events(db)
+    return inbox.retry_failed_events(db, int((payload or {}).get("reapply_days") or 0))
 
 
 @handler("daily_digest")

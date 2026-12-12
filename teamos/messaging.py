@@ -173,6 +173,20 @@ TEMPLATES = {
         'Hello {name}, this is {sender} from Salon Shastra Academy. You asked about our courses. New batches '
         'are starting soon. Shall I share the details? Reply here or call me on {phone}. Reply STOP to opt ou'
         't.'),
+    "seminar_followup_direct": ("Seminar - enquiry follow-up (with counsellor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra Academy. You asked about our online masterclass on {when}'
+        '. Would you like to register? Reply here or call me on {phone}. Reply STOP to opt out.'),
+    "seminar_registered_direct": ("Seminar - seat confirmed (with counsellor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra Academy. Your seat for the online masterclass on {when} '
+        'is confirmed. We will send you the joining link before the class. For anything, call or WhatsApp me on '
+        '{phone}. Reply STOP to opt out.'),
+    "seminar_reminder_direct": ("Seminar - class reminder with joining link (with counsellor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra Academy. Reminder: your online masterclass is on {when}.'
+        ' Join here: {link} . If you need help joining, call or WhatsApp me on {phone}. Reply STOP to opt out.'),
+    "seminar_thanks_direct": ("Seminar - thank you and e-certificate (with counsellor's number)", "service",
+        'Hello {name}, this is {sender} from Salon Shastra Academy. Thank you for attending the online masterclass!'
+        ' Your e-certificate will be shared with you soon. For any questions, call or WhatsApp me on {phone}. Reply '
+        'STOP to opt out.'),
     "job_openings_direct": ("Job - new openings (with advisor's number)", "service",
         'Hello {name}, this is {sender} from Salon Shastra. We have new salon openings that may suit you. Sha'
         'll I share the details? Reply here or call me on {phone}. Reply STOP to opt out.'),

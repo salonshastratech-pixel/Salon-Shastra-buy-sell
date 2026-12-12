@@ -49,7 +49,9 @@ SKIP_AT_STAGE = {"form", "enquiry_ack", "callback_request", "call_thanks_seller"
 REPEAT_HOURS = {"callback_request": 20, "callback_confirm": 2, "next_steps": 72, "visit_confirm": 20,
                 "incomplete_form": 44, "enquiry_ack": 24 * 365, "deep_form_link": 44,
                 "visit_booked_direct": 2, "visit_missed_direct": 20, "interview_booked_direct": 2,
-                "demo_booked_direct": 2, "closed_won_direct": 24 * 365, "buyer_interest_direct": 24 * 7}
+                "demo_booked_direct": 2, "closed_won_direct": 24 * 365, "buyer_interest_direct": 24 * 7,
+                "seminar_reminder_direct": 1, "seminar_registered_direct": 12, "seminar_thanks_direct": 24 * 5,
+                "seminar_followup_direct": 24 * 5}
 DEFAULT_REPEAT_H = 24 * 30   # thank-you and stage messages: once a month at most
 NEW_LEAD_WINDOW_H = 14       # welcome only leads that arrived recently (never the old imported list)
 
