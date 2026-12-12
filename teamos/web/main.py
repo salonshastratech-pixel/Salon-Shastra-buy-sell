@@ -386,8 +386,12 @@ def _files_key_state(db) -> str:
     try:
         from .. import files
         from .. import integrations as IG
-        if files.key_problem():
-            return "invalid"
+        prob = files.key_problem()
+        if prob:
+            import hashlib
+            k = files._clean_key()
+            # why, plus a 6-character fingerprint to compare with the intended key (cannot be turned back into it)
+            return f"invalid ({prob}; length {len(k)}; fp {hashlib.sha256(k.encode()).hexdigest()[:6]})"
         if not files.uploads_enabled():
             return "missing"
         return "old-secrets" if IG.secrets_unreadable(db) else "ok"
