@@ -465,3 +465,39 @@ def buyer_interested(db, actor: dict, deal_id: int) -> None:
     opp = _opp(db, d["seller_opp_id"]) if d and d["seller_opp_id"] else None
     if opp and opp["status"] != "closed" and not opp["do_not_contact"]:
         _send(db, responsible(db, opp, actor) or actor, opp, ["buyer_interest_direct"])
+
+
+# -- once: resend what a refused number never delivered -------------------------------------------
+LATE_SWAP = {"missed_call_direct": "enquiry_ack", "callback_request": "enquiry_ack"}   # "I just tried calling" is
+# untrue days later: those people get the welcome ("I will call you shortly") instead
+
+
+def resend_failed(db, number_id: str, dry: bool = False) -> dict:
+    """For every chat whose latest message from `number_id` failed and nobody reached the person since: send that
+    message again through the normal path (company number; form reminders get a fresh personal link). Skips closed
+    leads, opted-out people and anyone already reached. Returns counts and per-chat outcomes."""
+    rows = db.all(
+        "SELECT m.* FROM messages m WHERE m.id IN (SELECT MAX(id) FROM messages WHERE from_number_id = ? AND "
+        "direction = 'out' GROUP BY conversation_id) AND m.status = 'failed' ORDER BY m.id", (number_id,))
+    out = {"sent": 0, "skipped": 0, "failed": 0, "blocked": 0, "would_send": 0, "items": []}
+    for m in rows:
+        reached = db.scalar("SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND direction = 'out' AND id > ? "
+                            "AND status IN ('provider_accepted','sent','delivered','read')", (m["conversation_id"], m["id"]))
+        opp = _opp(db, m["opportunity_id"]) if m["opportunity_id"] else None
+        sender = db.one("SELECT * FROM users WHERE id = ? AND is_active = 1", (m["sent_by"],)) if m["sent_by"] else None
+        why = ("reached since" if reached else "no linked lead" if not opp else "lead closed" if opp["status"] == "closed"
+               else "opted out" if opp["do_not_contact"] else "")
+        if why:
+            r = {"status": "skipped", "why": why}
+        elif dry:
+            r = {"status": "would_send"}
+        elif BASE.get(m["template_key"], m["template_key"]) == "incomplete_form":
+            r = send_form(db, sender or responsible(db, opp), opp, reminder=True)
+        else:
+            key = BASE.get(m["template_key"], m["template_key"])
+            r = _send(db, sender or responsible(db, opp), opp, [LATE_SWAP.get(m["template_key"], key)])
+        st = r["status"] if r["status"] in out else "skipped"
+        out[st] += 1
+        out["items"].append({"conv": m["conversation_id"], "was": m["template_key"], "status": r["status"],
+                             "why": r.get("why", "")})
+    return out

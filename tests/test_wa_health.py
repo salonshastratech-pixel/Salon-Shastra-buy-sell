@@ -157,3 +157,82 @@ def test_a_files_key_in_standard_base64_is_the_same_key():
     with app.app_context():
         assert "+" not in files._clean_key() and "/" not in files._clean_key()
         assert files.key_problem() is None and files._fernet().decrypt(secret) == b"token"
+
+
+NOT_REGISTERED = ('Meta error 400: {"error":{"message":"(#133010) Account not registered","code":133010,'
+                  '"type":"OAuthException"}}')
+
+
+def test_a_refused_team_number_falls_back_to_the_company_number(app, db, login, monkeypatch, live):
+    """Harika's own API number isn't registered: her template still reaches the customer from the company number,
+    the company number is not reported as broken, and her number is skipped (and named) until it's fixed."""
+    from test_quick_messages import new_seller
+    from teamos.domain import inbox as I
+    me = user(db, "seller@t.test")
+    db.update("users", me["id"], {"wa_number": "+919300880031", "wa_phone_number_id": "9000000031"})
+    opp = new_seller(login, db)
+    cid = db.scalar("SELECT contact_id FROM opportunities WHERE id = ?", (opp,))
+    with app.test_request_context():
+        I.ensure_templates(db)
+    db.execute("UPDATE message_templates SET status = 'provider_approved', meta_status = 'APPROVED', "
+               "provider_name = 'callback_v1', meta_issue = NULL WHERE key = 'callback_request'")
+    sent_from = []
+
+    class Fake:
+        name = "meta-cloud"
+
+        def send(self, to, body, template=None, from_number_id=None, **kw):
+            sent_from.append(from_number_id)
+            if from_number_id == "9000000031":
+                return {"status": "failed", "detail": NOT_REGISTERED}
+            return {"status": "provider_accepted", "provider_message_id": f"wamid.{len(sent_from)}"}
+    monkeypatch.setattr(M, "provider", lambda cfg=None: Fake())
+    with app.test_request_context():
+        m = I.send(db, me, contact_id=cid, opportunity_id=opp, template_key="callback_request",
+                   variables={"name": "A", "sender": "B"}, acknowledge=True)
+        assert sent_from == ["9000000031", None] and m["status"] == "provider_accepted"
+        assert "company number" in m["detail"]
+        assert H.problem(db) is None                                  # the company number is fine
+        assert I.sender_number(db, me) is None                        # her number is skipped from now on
+        t = next(t for t in H.team_numbers(db) if t["id"] == me["id"])
+        assert t["state"] == "bad" and "This number is not registered" in t["say"]
+        I.send(db, me, contact_id=cid, opportunity_id=opp, template_key="callback_request",
+               variables={"name": "A", "sender": "B"}, acknowledge=True)
+        assert sent_from[-1] is None and len(sent_from) == 3          # no second try on the broken number
+    page = login("admin@t.test").get("/admin/whatsapp").data.decode()
+    assert "not registered" in page and "Messages go out" in page
+
+
+def test_resend_what_a_refused_number_never_delivered(app, db, login, monkeypatch, live):
+    from test_quick_messages import new_seller
+    from teamos.domain import inbox as I
+    from teamos.domain import wa_auto as A
+    me = user(db, "seller@t.test")
+    opp = new_seller(login, db)
+    cid = db.scalar("SELECT contact_id FROM opportunities WHERE id = ?", (opp,))
+    with app.test_request_context():
+        I.ensure_templates(db)
+        conv = I.conversation_for(db, db.scalar("SELECT phone_normalized FROM contacts WHERE id = ?", (cid,)), cid)
+    db.execute("UPDATE message_templates SET status = 'provider_approved', meta_status = 'APPROVED', "
+               "provider_name = key || '_v1', meta_issue = NULL")
+    now = now_iso()
+    db.insert("messages", {"conversation_id": conv["id"], "direction": "out", "kind": "template",
+                           "template_key": "missed_call_direct", "body": "x", "status": "failed",
+                           "provider": "meta-cloud", "error": NOT_REGISTERED, "sent_by": me["id"],
+                           "opportunity_id": opp, "created_at": now, "status_at": now, "from_number_id": "9000000041"})
+    sent = []
+
+    class Fake:
+        name = "meta-cloud"
+
+        def send(self, to, body, template=None, from_number_id=None, **kw):
+            sent.append((template, from_number_id))
+            return {"status": "provider_accepted", "provider_message_id": f"wamid.r{len(sent)}"}
+    monkeypatch.setattr(M, "provider", lambda cfg=None: Fake())
+    with app.test_request_context():
+        assert A.resend_failed(db, "9000000041", dry=True)["would_send"] == 1 and not sent
+        r = A.resend_failed(db, "9000000041")
+        assert r["sent"] == 1, r
+        assert sent == [("welcome_direct", None)]           # the welcome instead of a stale "I just called"
+        again = A.resend_failed(db, "9000000041")
+        assert again["sent"] == 0 and again["items"][0]["why"] == "reached since" and len(sent) == 1

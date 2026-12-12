@@ -197,6 +197,19 @@ def wa_templates_check(db, payload) -> str:
     return f"{c['approved']} approved, {c['pending']} pending, {c['rejected']} rejected, {c['missing']} missing"
 
 
+@handler("resend_failed")
+def resend_failed(db, payload) -> str:
+    """Admin, once: resend what a refused WhatsApp number never delivered. payload {"number_id": "...", "dry": true}"""
+    import json as _json
+    from .domain import wa_auto
+    p = payload or {}
+    r = wa_auto.resend_failed(db, str(p.get("number_id") or ""), dry=bool(p.get("dry")))
+    items = r.pop("items")
+    notes = sorted({f"{i['status']}: {i['why']}" for i in items if i["why"]})[:8]
+    return ("PLAN (nothing sent): " if p.get("dry") else "Resent: ") + _json.dumps(r) + (" | " + "; ".join(notes)
+                                                                                         if notes else "")
+
+
 @handler("spread_backlog")
 def spread_backlog(db, payload) -> str:
     """Admin, once after a break: re-plan everyone's overdue calls over the coming working days.

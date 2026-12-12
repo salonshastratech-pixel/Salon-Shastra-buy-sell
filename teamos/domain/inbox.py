@@ -145,7 +145,10 @@ def sender_number(db, actor, conv: dict | None = None, free_text: bool = False) 
     """Replies go from the number the customer wrote to (WhatsApp's 24-hour window belongs to that number).
     New template messages go from the sender's own WhatsApp number if they have one, else the company number (None)."""
     if free_text and conv and conv.get("business_number_id"):
-        return conv["business_number_id"]
+        from .wa_health import team_number_problem
+        if not team_number_problem(db, conv["business_number_id"]):
+            return conv["business_number_id"]
+        return None           # that number was refused by Meta (never reached the customer): the company number
     if actor:
         u = db.one("SELECT full_name, wa_phone_number_id FROM users WHERE id = ?", (actor["id"],))
         if not u or not u["wa_phone_number_id"]:
@@ -155,6 +158,9 @@ def sender_number(db, actor, conv: dict | None = None, free_text: bool = False) 
                      if ln[0] == f"Team number {u['full_name']}"), None)
         if line and not line[1]:
             return None       # Meta said this person's own number isn't ready: send from the company number
+        from .wa_health import team_number_problem
+        if team_number_problem(db, u["wa_phone_number_id"]):
+            return None       # Meta refused their number on the last send: the company number until it's fixed
         return u["wa_phone_number_id"]
     return None
 
@@ -311,16 +317,36 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
     prov = messaging.provider(cfg)
     now = now_iso()
     nid = sender_number(db, actor, conv, free_text=text is not None)
-    try:
-        from .. import meta_templates as MT
-        res = prov.send(contact["phone_normalized"], body, template_key, from_number_id=nid,
-                        template_name=(t["provider_name"] or MT.meta_name(t["key"])) if t else None,
-                        language=t["language"] if t else "en",
-                        params=[MT.clean_param(variables.get(p, "")) for p in messaging.ordered_placeholders(t["body"])]
-                        if t else None)
-    except messaging.ProviderTimeout as e:
-        res = {"status": "uncertain", "detail": f"No answer from the provider ({e}). It may or may not have been sent — "
-                                                "check before sending again."}
+    from .. import meta_templates as MT
+
+    def _go(number_id):
+        try:
+            return prov.send(contact["phone_normalized"], body, template_key, from_number_id=number_id,
+                             template_name=(t["provider_name"] or MT.meta_name(t["key"])) if t else None,
+                             language=t["language"] if t else "en",
+                             params=[MT.clean_param(variables.get(p, "")) for p in
+                                     messaging.ordered_placeholders(t["body"])] if t else None)
+        except messaging.ProviderTimeout as e:
+            return {"status": "uncertain", "detail": f"No answer from the provider ({e}). It may or may not have been "
+                                                     "sent — check before sending again."}
+    res = _go(nid)
+    if nid and res["status"] == "failed" and t is not None:
+        from .wa_health import explain
+        if explain(res.get("detail"))["blocking"]:
+            # the team member's own number was refused (e.g. not registered): record that, then send the same
+            # template from the company number so the customer still gets it
+            with db:
+                db.insert("messages", {
+                    "conversation_id": conv["id"], "direction": "out", "kind": "template", "template_key": template_key,
+                    "body": stored, "status": "failed", "provider": prov.name, "provider_message_id": None,
+                    "error": res.get("detail"), "sent_by": actor["id"] if actor else None,
+                    "opportunity_id": opportunity_id, "invitation_id": invitation_id, "batch_id": batch_id,
+                    "created_at": now, "status_at": now, "from_number_id": nid})
+            nid = None
+            res = _go(None)
+            if res["status"] != "failed":
+                res["detail"] = ("Sent from the company number — Meta refused your own WhatsApp number "
+                                 "(see WhatsApp settings).")
     with db:
         mid = db.insert("messages", {
             "conversation_id": conv["id"], "direction": "out", "kind": "text" if text is not None else "template",

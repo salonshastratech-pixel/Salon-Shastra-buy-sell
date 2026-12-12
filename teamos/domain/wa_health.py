@@ -84,8 +84,11 @@ def problem(db) -> dict | None:
     """An account-wide problem seen on the newest messages sent through Meta, or None when sending works.
     {title, fix, since, failed} — `since` is the first failure of the current run."""
     try:
+        # only the company number's own sends: a team member's own number failing is their number's problem
+        # (see team_number_problem), not the company account's
         rows = db.all("SELECT status, error, created_at FROM messages WHERE direction = 'out' AND "
-                      "provider = 'meta-cloud' ORDER BY id DESC LIMIT 40")
+                      "provider = 'meta-cloud' AND (from_number_id IS NULL OR from_number_id = '') "
+                      "ORDER BY id DESC LIMIT 40")
     except Exception:  # noqa: BLE001
         return None
     run, info = [], None
@@ -104,6 +107,32 @@ def problem(db) -> dict | None:
     if not run:
         return None
     return {**info, "since": run[-1]["created_at"], "failed": len(run)}
+
+
+def team_number_problem(db, number_id: str | None) -> dict | None:
+    """A team member's own API number that Meta refused on its latest send (e.g. not registered), until a later
+    successful send from it or a "Check connection" that finds it fine. {title, fix, since} or None."""
+    if not number_id:
+        return None
+    try:
+        r = db.one("SELECT status, error, created_at FROM messages WHERE direction = 'out' AND provider = 'meta-cloud' "
+                   "AND from_number_id = ? AND status <> 'uncertain' ORDER BY id DESC LIMIT 1", (number_id,))
+    except Exception:  # noqa: BLE001
+        return None
+    if not r or r["status"] != "failed":
+        return None
+    e = explain(r["error"])
+    if not e["blocking"]:
+        return None
+    lc = last_check(db) or {}
+    u = db.one("SELECT full_name FROM users WHERE wa_phone_number_id = ?", (number_id,))
+    line = next((ln for ln in lc.get("lines", []) if u and ln[0] == f"Team number {u['full_name']}"), None)
+    if line and line[1] and lc.get("at", "") > r["created_at"]:
+        return None
+    title = e["title"].replace("The company number", "This number")
+    return {"title": title, "since": r["created_at"],
+            "fix": e["fix"] + " Until then their messages go from the company number. Or remove the API number "
+                              "from their profile to stop using it."}
 
 
 def last_check(db) -> dict | None:
@@ -208,7 +237,11 @@ def team_numbers(db) -> list[dict]:
     for u in rows:
         r = dict(u)
         c = checked.get(f"Team number {u['full_name']}")
-        if u["wa_phone_number_id"]:
+        tp = team_number_problem(db, u["wa_phone_number_id"])
+        if u["wa_phone_number_id"] and tp:
+            r["mode"], r["state"] = "api", "bad"
+            r["say"] = f"Meta refused this number on {since_text(tp['since'])}: {tp['title']}. {tp['fix']}"
+        elif u["wa_phone_number_id"]:
             r["mode"] = "api"
             r["state"] = ("ok" if c[1] else "bad") if c else "unknown"
             r["say"] = (c[2] if c else "Own number on the company WhatsApp API — press “Check connection” to "
