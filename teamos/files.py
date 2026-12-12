@@ -41,7 +41,13 @@ def _clean_key() -> str:
     key = key.strip().strip("\"'\u201c\u201d\u2018\u2019").strip()
     if key.upper().startswith("FILES_KEY="):
         key = key.split("=", 1)[1].strip().strip("\"'\u201c\u201d\u2018\u2019").strip()
-    return key
+    return url_safe(key)
+
+
+def url_safe(key: str) -> str:
+    """A key written in standard base64 (+ and /) is the same key as its URL-safe form (- and _). Older versions
+    of the encryption library accepted both; newer ones accept only the URL-safe form, so convert it here."""
+    return (key or "").replace("+", "-").replace("/", "_")
 
 
 def _fernet():

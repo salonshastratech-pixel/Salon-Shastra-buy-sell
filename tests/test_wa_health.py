@@ -140,3 +140,20 @@ def test_files_key_with_invisible_characters_still_works():
     app.config["FILES_KEY"] = k[:5] + "\u2013" + k[6:]
     with app.app_context():
         assert "dash" in files.key_problem() and k not in files.key_problem()
+
+
+def test_a_files_key_in_standard_base64_is_the_same_key():
+    """Render's key used + and /; newer encryption libraries accept only - and _. Same key, so secrets still open."""
+    import base64
+    from cryptography.fernet import Fernet
+    from flask import Flask
+    from teamos import files
+    raw = bytes(range(250, 256)) + bytes(range(26))        # 32 bytes whose base64 has + and /
+    std = base64.b64encode(raw).decode()
+    assert "+" in std or "/" in std
+    secret = Fernet(base64.urlsafe_b64encode(raw)).encrypt(b"token")
+    app = Flask("t")
+    app.config["FILES_KEY"] = std
+    with app.app_context():
+        assert "+" not in files._clean_key() and "/" not in files._clean_key()
+        assert files.key_problem() is None and files._fernet().decrypt(secret) == b"token"

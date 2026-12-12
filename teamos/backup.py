@@ -29,7 +29,8 @@ def _fernet():
     if not key:
         return None
     from cryptography.fernet import Fernet
-    return Fernet(key.encode())
+    from .files import url_safe
+    return Fernet(url_safe(key.strip()).encode())
 
 
 def backup_sqlite(db_path: str, out_dir: str) -> dict:
