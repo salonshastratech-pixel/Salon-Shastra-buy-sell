@@ -1,0 +1,15 @@
+{# One bubble per message (used by the chat panel and its live refresh). #}
+{% from "macros.html" import csrf %}
+{% set ns = namespace(day='') %}{% if prev_day is defined %}{% set ns.day = prev_day %}{% endif %}
+{% for m in msgs %}
+  {% set d = m.created_at|ist('%a %d %b %Y') %}
+  {% if d != ns.day %}<div class="chat-day" data-day="{{ d }}"><span>{{ d }}</span></div>{% set ns.day = d %}{% endif %}
+  {% if m.kind == 'system' and m.provider == 'internal' %}<div class="bubble sys" data-mid="{{ m.id }}">{{ m.body }} · {{ m.created_at|ist('%I:%M %p') }}</div>
+  {% else %}<div class="bubble {{ 'in' if m.direction == 'in' else 'out' }}" data-mid="{{ m.id }}">
+    <div class="bubble-body">{{ m.body }}</div>
+    <div class="bubble-meta">{{ m.created_at|ist('%I:%M %p') }}{% if m.direction == 'out' %} · {{ m.by_name or 'System' }}{% if m.template_key %} · template {{ m.template_key }}{% endif %} ·
+      <span class="{{ 'unknown' if m.status in ('failed','uncertain') else '' }}">{{ STATUS[m.status] }}</span>{% if m.error %} — <strong>{{ m.error|wa_why }}</strong> <details class="inline-details"><summary>details</summary>{{ m.error }}</details>{% endif %}{% endif %}</div>
+    {% if m.status == 'uncertain' %}<form method="post" action="{{ url_for('inbox.resolve', mid=m.id) }}" class="inline">{{ csrf() }}
+      <span class="small">Did it reach the customer?</span><button class="btn sm" name="outcome" value="sent">Yes — it arrived</button><button class="btn sm" name="outcome" value="failed">No — mark failed</button></form>{% endif %}
+  </div>{% endif %}
+{% endfor %}

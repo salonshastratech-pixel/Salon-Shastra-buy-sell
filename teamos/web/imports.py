@@ -142,6 +142,26 @@ def sheet_check(sheet_id):
     return redirect(url_for("imports.index") + "#sheets")
 
 
+@bp.route("/sheets/sync", methods=["POST"])
+@require("crm.import")
+def sheet_sync_all():
+    """Manual sync: check every connected sheet now (in the background — Google can take a while per sheet)."""
+    from flask import current_app
+    from .. import background
+    from ..domain import connected_sheets as CS
+    db = get_db()
+    n = db.scalar("SELECT COUNT(*) FROM connected_sheets WHERE active = 1")
+    if not n:
+        flash("No sheets are connected yet.", "error")
+    elif current_app.config.get("TESTING"):
+        flash("Synced: " + CS.check_all(db), "ok")
+    elif background.run(current_app._get_current_object(), "sheet_watch", lambda bdb: CS.check_all(bdb)):
+        flash(f"Syncing all {n} sheets now. Refresh this page in a minute to see what came in.", "ok")
+    else:
+        flash("A sync is already running — refresh this page in a minute to see the result.", "ok")
+    return redirect(url_for("imports.index") + "#sheets")
+
+
 @bp.route("/sheets/<int:sheet_id>/auto", methods=["POST"])
 @require("crm.import")
 def sheet_auto(sheet_id):

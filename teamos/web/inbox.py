@@ -37,37 +37,25 @@ def _msg(e):
     return " ".join(str(v) for v in e.errors.values())
 
 
-@bp.route("/")
-@require("crm.view")
-def index():
-    db = get_db()
-    q = request.args.get("q", "mine")
-    if q not in QUEUES:
-        q = "mine"
+def _list_rows(db, q):
     cond = QUEUES[q][1]
     params = [g.user["id"]] if "?" in cond else []
-    rows = db.all(CONV_SELECT + f"WHERE {cond} ORDER BY v.unread DESC, v.last_message_at DESC LIMIT 200", params)
-    counts = {k: db.scalar("SELECT COUNT(*) FROM conversations v WHERE " + c, [g.user["id"]] if "?" in c else [])
-              for k, (_l, c) in QUEUES.items()}
-    uncertain = db.all("SELECT m.*, v.phone, c.full_name AS contact_name FROM messages m JOIN conversations v ON v.id = "
-                       "m.conversation_id LEFT JOIN contacts c ON c.id = v.contact_id WHERE m.status = 'uncertain' "
-                       "ORDER BY m.id DESC")
-    team_numbers = db.all("SELECT full_name, wa_phone_number_id FROM users WHERE wa_phone_number_id IS NOT NULL AND "
-                          "is_active = 1 ORDER BY full_name")
-    return render_template("inbox/index.html", rows=rows, q=q, counts=counts, QUEUES=QUEUES, uncertain=uncertain,
-                           team_numbers=team_numbers,
-                           wa=messaging.whatsapp_status(current_app.config))
+    return db.all(CONV_SELECT + f"WHERE {cond} ORDER BY v.unread DESC, v.last_message_at DESC LIMIT 200", params)
 
 
-@bp.route("/<int:conv_id>")
-@require("crm.view")
-def thread(conv_id):
-    db = get_db()
+def _queue():
+    q = request.args.get("q", "mine")
+    return q if q in QUEUES else "mine"
+
+
+def _chat_ctx(db, conv_id: int) -> dict:
+    """Everything the open chat needs (messages, records, owner, what may be sent)."""
     conv = db.one(CONV_SELECT + "WHERE v.id = ?", (conv_id,))
     if not conv:
         abort(404)
     if conv["unread"] and conv["assigned_to"] in (None, g.user["id"]):
         db.update("conversations", conv_id, {"unread": 0})
+        conv["unread"] = 0
     msgs = db.all("SELECT m.*, u.full_name AS by_name FROM messages m LEFT JOIN users u ON u.id = m.sent_by "
                   "WHERE conversation_id = ? ORDER BY m.id", (conv_id,))
     links = db.all("SELECT o.id, o.ref_code, o.kind, o.stage, b.name AS salon_name FROM conversation_links l "
@@ -83,9 +71,6 @@ def thread(conv_id):
     for t in templates:
         t["fields"] = [p for p in messaging.placeholders(t["body"]) if p not in ("name", "sender")]
     blocks, warns = I.check_send(db, g.user, conv["contact_id"], "service") if conv["contact_id"] else (["unknown number — link it to a record first"], [])
-    from datetime import timedelta
-    from ..timeutil import now_utc, to_iso
-    window_open = bool(conv["last_inbound_at"] and conv["last_inbound_at"] >= to_iso(now_utc() - timedelta(hours=24)))
     search = request.args.get("find", "").strip()
     found = []
     if search and not conv["contact_id"]:
@@ -93,12 +78,86 @@ def thread(conv_id):
         found = db.all("SELECT o.id, o.ref_code, o.kind, c.full_name, c.phone_normalized FROM opportunities o JOIN contacts c "
                        "ON c.id = o.contact_id WHERE lower(c.full_name) LIKE ? OR lower(o.ref_code) LIKE ? OR "
                        "c.phone_normalized LIKE ? LIMIT 10", (like, like, like))
-    reply_from = I.number_label(db, I.sender_number(db, g.user, conv, free_text=True))
-    template_from = I.number_label(db, I.sender_number(db, g.user))
-    return render_template("inbox/thread.html", reply_from=reply_from, template_from=template_from,
-                           conv=conv, msgs=msgs, links=links, other=other, templates=templates,
-                           blocks=blocks, warns=warns, window_open=window_open, users=_active_users(db), found=found,
-                           search=search, STATUS=I.STATUS_LABELS, wa=messaging.whatsapp_status(current_app.config))
+    return dict(conv=conv, msgs=msgs, links=links, other=other, templates=templates, blocks=blocks, warns=warns,
+                window_open=_window_open(conv), found=found, search=search, users=_active_users(db),
+                reply_from=I.number_label(db, I.sender_number(db, g.user, conv, free_text=True)),
+                template_from=I.number_label(db, I.sender_number(db, g.user)))
+
+
+def _window_open(conv) -> bool:
+    from datetime import timedelta
+    from ..timeutil import now_utc, to_iso
+    return bool(conv["last_inbound_at"] and conv["last_inbound_at"] >= to_iso(now_utc() - timedelta(hours=24)))
+
+
+def _panel(conv_id: int | None):
+    """The inbox: chats on the left, the open conversation (whole chat + reply box) on the right."""
+    db = get_db()
+    q = _queue()
+    ctx = _chat_ctx(db, conv_id) if conv_id else {"conv": None}
+    if conv_id and "q" not in request.args:
+        q = "open" if ctx["conv"]["status"] == "open" else "closed"     # the chat shows up in the list beside it
+    counts = {k: db.scalar("SELECT COUNT(*) FROM conversations v WHERE " + c, [g.user["id"]] if "?" in c else [])
+              for k, (_l, c) in QUEUES.items()}
+    uncertain = db.all("SELECT m.*, v.phone, c.full_name AS contact_name FROM messages m JOIN conversations v ON v.id = "
+                       "m.conversation_id LEFT JOIN contacts c ON c.id = v.contact_id WHERE m.status = 'uncertain' "
+                       "ORDER BY m.id DESC")
+    team_numbers = db.all("SELECT full_name, wa_phone_number_id FROM users WHERE wa_phone_number_id IS NOT NULL AND "
+                          "is_active = 1 ORDER BY full_name")
+    return render_template("inbox/index.html", rows=_list_rows(db, q), q=q, counts=counts, QUEUES=QUEUES,
+                           uncertain=uncertain, team_numbers=team_numbers, STATUS=I.STATUS_LABELS,
+                           wa=messaging.whatsapp_status(current_app.config), **ctx)
+
+
+@bp.route("/")
+@require("crm.view")
+def index():
+    return _panel(request.args.get("c", type=int))
+
+
+@bp.route("/<int:conv_id>")
+@require("crm.view")
+def thread(conv_id):
+    return _panel(conv_id)
+
+
+@bp.route("/list")
+@require("crm.view")
+def chat_list():
+    """Live refresh of the chat list (HTML items + the unread total)."""
+    from flask import jsonify
+    db = get_db()
+    q = _queue()
+    conv = {"id": request.args.get("c", type=int)}
+    html = render_template("inbox/_list.html", rows=_list_rows(db, q), q=q, conv=conv)
+    return jsonify({"html": html, "unread": db.scalar("SELECT COALESCE(SUM(unread), 0) FROM conversations WHERE "
+                                                      "status = 'open'")})
+
+
+@bp.route("/<int:conv_id>/poll")
+@require("crm.view")
+def poll(conv_id):
+    """New messages (and status changes) in the open chat since the last one the page has."""
+    from flask import jsonify
+    db = get_db()
+    conv = db.one("SELECT * FROM conversations WHERE id = ?", (conv_id,))
+    if not conv:
+        abort(404)
+    after = request.args.get("after", 0, type=int)
+    new = db.all("SELECT m.*, u.full_name AS by_name FROM messages m LEFT JOIN users u ON u.id = m.sent_by "
+                 "WHERE conversation_id = ? AND m.id > ? ORDER BY m.id", (conv_id, after))
+    if new and conv["unread"] and conv["assigned_to"] in (None, g.user["id"]):
+        db.update("conversations", conv_id, {"unread": 0})
+    # delivery ticks of the recent outgoing messages change after they are shown
+    recent = db.all("SELECT id, status FROM messages WHERE conversation_id = ? AND direction = 'out' AND id <= ? "
+                    "ORDER BY id DESC LIMIT 20", (conv_id, after))
+    html = render_template("inbox/_bubbles.html", msgs=new, STATUS=I.STATUS_LABELS,
+                           prev_day=request.args.get("day", "")) if new else ""
+    from ..timeutil import fmt_ist
+    return jsonify({"html": html, "last": new[-1]["id"] if new else after,
+                    "day": fmt_ist(new[-1]["created_at"], "%a %d %b %Y") if new else request.args.get("day", ""),
+                    "status": {r["id"]: I.STATUS_LABELS.get(r["status"], r["status"]) for r in recent},
+                    "window_open": _window_open(conv)})
 
 
 def _back(conv_id):
@@ -113,22 +172,32 @@ def _opp_for(db, conv):
 @bp.route("/<int:conv_id>/send", methods=["POST"])
 @require("crm.log_activity")
 def send(conv_id):
+    """Send from the chat. The inbox's reply box posts here in the background (JSON answer, the page stays put);
+    without JavaScript it is a normal form post that comes back to the chat."""
     db = get_db()
     conv = db.one("SELECT * FROM conversations WHERE id = ?", (conv_id,))
     if not conv:
         abort(404)
     f = request.form
+    note, level = _send(db, conv, f)
+    if _wants_json():
+        from flask import jsonify
+        return jsonify({"ok": level == "ok", "message": note})
+    flash(note, level)
+    return _back(conv_id)
+
+
+def _send(db, conv, f) -> tuple[str, str]:
+    def said(m):
+        return (f"Message {I.STATUS_LABELS[m['status']].lower()}." + (f" {m['detail']}" if m.get("detail") else ""),
+                "error" if m["status"] in ("failed", "uncertain") else "ok")
     if not conv["contact_id"]:
         if f.get("mode") != "text":
-            flash("Link this number to a buyer or seller before sending a template.", "error")
-            return _back(conv_id)
+            return "Link this number to a buyer or seller before sending a template.", "error"
         try:
-            m = I.reply_unmatched(db, g.user, conv_id, f.get("text"))
-            flash(f"Message {I.STATUS_LABELS[m['status']].lower()}." + (f" {m['detail']}" if m.get("detail") else ""),
-                  "error" if m["status"] in ("failed", "uncertain") else "ok")
+            return said(I.reply_unmatched(db, g.user, conv["id"], f.get("text")))
         except ValidationError as e:
-            flash(_msg(e), "error")
-        return _back(conv_id)
+            return _msg(e), "error"
     try:
         if f.get("mode") == "text":
             m = I.send(db, g.user, contact_id=conv["contact_id"], opportunity_id=_opp_for(db, conv), text=f.get("text"),
@@ -140,13 +209,15 @@ def send(conv_id):
                        template_key=f.get("template_key"), variables={"name": name,
                                                                       "sender": g.user["full_name"].split()[0], **variables},
                        acknowledge=f.get("acknowledge") == "1")
-        flash(f"Message {I.STATUS_LABELS[m['status']].lower()}." + (f" {m['detail']}" if m.get("detail") else ""),
-              "error" if m["status"] in ("failed", "uncertain") else "ok")
+        return said(m)
     except I.CollisionWarning as w:
-        flash(w.message + " Tick 'send anyway' to confirm.", "error")
+        return w.message + " Tick 'send anyway' to confirm.", "error"
     except ValidationError as e:
-        flash(_msg(e), "error")
-    return _back(conv_id)
+        return _msg(e), "error"
+
+
+def _wants_json() -> bool:
+    return request.headers.get("X-Requested-With") == "fetch"
 
 
 @bp.route("/<int:conv_id>/action", methods=["POST"])

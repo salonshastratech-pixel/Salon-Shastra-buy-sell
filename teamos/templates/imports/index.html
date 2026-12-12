@@ -28,7 +28,9 @@
   </table></div></div>
 </div>
 
-<div class="card" id="sheets"><div class="card-h"><h2>Connected Google Sheets</h2><span class="small muted">checked every 10 minutes</span></div>
+<div class="card" id="sheets"><div class="card-h"><h2>Connected Google Sheets</h2>
+  <span class="inline small"><span class="muted">Synced automatically every 10 minutes{% if sheets %} · last {{ (sheets|map(attribute='last_checked_at')|select|max)|rel if sheets|map(attribute='last_checked_at')|select|list else 'never' }}{% endif %}</span>
+  {% if sheets %}<form method="post" action="{{ url_for('imports.sheet_sync_all') }}" class="inline">{{ csrf() }}<button class="btn sm primary">⟳ Sync all sheets now</button></form>{% endif %}</span></div>
   <p class="small">Connect the sheets your team keeps filling (Google Form responses, ad leads). Every 10 minutes TeamOS looks for new people. Normally it prepares an import preview and you press <strong>Import now</strong> after a quick look. For ad leads (Meta instant forms → Google Sheet) switch on <strong>Auto-import</strong>: new leads come straight in, shared between the team in turn (as set in <a href="{{ url_for('records.manage') }}">Leads &amp; data</a>), each with a first call due within 10 minutes. <br><strong>Syncing keeps TeamOS in step with the sheet:</strong> the same person is never added twice (matched by mobile number across every sheet); only rows that changed are read; a field the team changed in the sheet is updated in TeamOS — unless someone changed it in TeamOS since the last sync, then TeamOS keeps its value and notes what the sheet says. Every change is on the record's timeline (old → new), so nothing is lost.</p>
   {% if sheets %}<div class="table-wrap"><table class="small">
     <tr><th>Sheet</th><th>Last check</th><th>Result</th><th></th></tr>
@@ -43,7 +45,7 @@
   <form method="post" action="{{ url_for('imports.sheet_connect') }}" class="form-grid">{{ csrf() }}
     <div class="field"><label for="cs-name">Name</label><input id="cs-name" name="name" placeholder="e.g. Pilot program responses"></div>
     <div class="field"><label for="cs-link">Google Sheets or Google Drive Excel / CSV link</label><input id="cs-link" name="link" required placeholder="https://docs.google.com/spreadsheets/d/… or https://drive.google.com/file/d/…"></div>
-    <div class="field full"><label class="check"><input type="checkbox" name="auto" value="1"> Auto-import new leads (for ad lead sheets) — no preview; shared in turn; first call within 10 minutes</label></div>
+    <div class="field full"><label class="check"><input type="checkbox" name="auto" value="1" checked> Auto-import new leads (for ad lead sheets) — no preview; shared in turn; first call within 10 minutes</label></div>
     <div class="full help">Works with Google Sheets and with Excel (.xlsx) or CSV files kept in Google Drive — TeamOS checks them every 10 minutes. In Drive or Sheets: Share &gt; General access &gt; "Anyone with the link" &gt; Viewer, then copy the link. Anyone who has this exact link can open the file, so share it only with TeamOS and your team. An Excel file on someone's own computer cannot be checked — save it in Google Drive first (Google Drive for desktop does this automatically).</div>
     <div class="full"><button class="btn primary">Connect sheet</button></div></form>
 </div>

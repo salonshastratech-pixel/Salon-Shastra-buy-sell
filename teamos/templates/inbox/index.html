@@ -1,24 +1,102 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
-{% block title %}Chats · WhatsApp{% endblock %}
+{% block title %}{{ (conv.contact_name or conv.phone) ~ ' · ' if conv }}Chats · WhatsApp{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>Chats</h1><div class="sub">Everyone who wrote to the company number. Each chat is linked to the right record and has an owner — answer yours first.</div></div></div>
+<div class="ph"><div><h1>Chats</h1><div class="sub">Everyone who wrote to the company number. Pick a chat to read the whole conversation and reply right here.</div></div></div>
 {% include "whatsapp/_nav.html" %}
-<div class="flash {{ 'ok' if wa.live else 'warn' }}"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>
-
-<div class="inline small queue-tabs">{% for k, (label, _c) in QUEUES.items() %}
-  <a class="btn sm {{ 'primary' if k == q }}" href="{{ url_for('inbox.index', q=k) }}">{{ label }} <span class="badge {{ 'warn' if counts[k] and k in ('unassigned','unmatched') else 'grey' }}">{{ counts[k] }}</span></a>{% endfor %}</div>
+{% if not wa.live %}<div class="flash warn"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>{% endif %}
 
 {% if uncertain %}<div class="card"><div class="card-h"><h2>Messages needing a check</h2><span class="badge bad">{{ uncertain|length }}</span></div>
   <p class="small muted">The provider did not answer in time, so these may or may not have reached the customer. They are never resent automatically — open the conversation and confirm.</p>
-  <ul class="tasks">{% for m in uncertain %}<li class="task"><div><div class="t small"><a href="{{ url_for('inbox.thread', conv_id=m.conversation_id) }}">{{ m.contact_name or m.phone }}</a></div><div class="meta">{{ m.body[:90] }} · {{ m.created_at|rel }}</div></div></li>{% endfor %}</ul></div>{% endif %}
+  <ul class="tasks">{% for m in uncertain %}<li class="task"><div><div class="t small"><a href="{{ url_for('inbox.index', q='open', c=m.conversation_id) }}">{{ m.contact_name or m.phone }}</a></div><div class="meta">{{ m.body[:90] }} · {{ m.created_at|rel }}</div></div></li>{% endfor %}</ul></div>{% endif %}
 
-<div class="card flush"><ul class="tasks conv-list">
-{% for c in rows %}<li class="task {{ 'unread' if c.unread }}"><div>
-  <div class="t"><a href="{{ url_for('inbox.thread', conv_id=c.id) }}">{{ c.contact_name or c.phone }}</a>
-    {% if not c.contact_id %}<span class="badge warn">unknown number</span>{% endif %}{% if c.unread %} <span class="badge bad">{{ c.unread }} new</span>{% endif %}</div>
-  <div class="meta">{{ (c.last_body or '')[:110] }}</div>
-  <div class="meta">{{ c.last_message_at|rel if c.last_message_at else 'no messages yet' }} · {{ 'Assigned to ' ~ c.assignee_name if c.assignee_name else 'Unassigned' }}</div></div></li>
-{% else %}<li class="empty">Nothing here.</li>{% endfor %}</ul></div>
+<div class="chat-panel {{ 'has-chat' if conv }}" id="chat-panel"
+     data-list-url="{{ url_for('inbox.chat_list', q=q, c=conv.id if conv else None) }}"
+     {% if conv %}data-poll-url="{{ url_for('inbox.poll', conv_id=conv.id) }}" data-last="{{ msgs[-1].id if msgs else 0 }}"
+     data-last-day="{{ msgs[-1].created_at|ist('%a %d %b %Y') if msgs else '' }}"{% endif %}>
+
+  <aside class="chat-side">
+    <div class="chat-queues">{% for k, (label, _c) in QUEUES.items() %}
+      <a class="chip {{ 'on' if k == q }}" href="{{ url_for('inbox.index', q=k, c=conv.id if conv else None) }}">{{ label }} <span class="badge {{ 'warn' if counts[k] and k in ('unassigned','unmatched') else 'grey' }}">{{ counts[k] }}</span></a>{% endfor %}</div>
+    <input class="chat-search" id="chat-search" type="search" placeholder="Search chats by name or number" aria-label="Search chats">
+    <ul class="chat-list conv-list" id="chat-list">{% include "inbox/_list.html" %}</ul>
+  </aside>
+
+  <section class="chat-main-pane">
+  {% if conv %}
+    <header class="chat-head">
+      <a class="chat-back" href="{{ url_for('inbox.index', q=q) }}" aria-label="Back to chats">‹</a>
+      <span class="chat-av">{{ ((conv.contact_name or '#')[:1])|upper }}</span>
+      <div class="chat-who"><h2>{{ conv.contact_name or 'Unknown number' }}</h2>
+        <div class="small muted"><span class="mono">{{ conv.phone }}</span> · {{ 'Assigned to ' ~ conv.assignee_name if conv.assignee_name else 'Unassigned' }} · <span class="badge {{ 'ok' if conv.status == 'open' else 'grey' }}">{{ conv.status }}</span>
+          {% for o in links %} · <a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }}</a>{% endfor %}
+          {% if not wa.live %}<span class="badge warn">test mode — nothing is really sent</span>{% endif %}</div></div>
+      <a class="btn sm" href="#chat-info">Details</a>
+    </header>
+
+    <div class="chat-scroll thread" id="chat-scroll">
+      {% include "inbox/_bubbles.html" %}
+      {% if not msgs %}<p class="empty">No messages yet.</p>{% endif %}
+    </div>
+
+    <div class="chat-compose">
+      {% set wp = wa_problem() %}{% if wp %}<p class="flash error small"><strong>Company WhatsApp isn't sending right now: {{ wp.title }}.</strong> Use your own WhatsApp for this person meanwhile: <a href="https://wa.me/{{ (conv.phone or '')|replace('+', '') }}" target="_blank" rel="noopener">📱 open my WhatsApp</a>.</p>{% endif %}
+      {% if conv.contact_id %}
+        {% if blocks %}<p class="flash error small">Sending is blocked: {{ blocks|join('; ') }}.</p>{% endif %}
+        {% if warns %}<p class="flash warn small">Heads-up: {{ warns|join('; ') }}.</p>{% endif %}
+      {% endif %}
+      <div class="chat-note small" id="chat-note" role="status"></div>
+      {% if window_open %}
+      <form method="post" action="{{ url_for('inbox.send', conv_id=conv.id) }}" class="chat-form" id="chat-form">{{ csrf() }}<input type="hidden" name="mode" value="text">
+        <textarea name="text" id="chat-text" rows="1" maxlength="2000" placeholder="Type a message — Enter to send, Shift+Enter for a new line" required></textarea>
+        {% if warns %}<label class="check small"><input type="checkbox" name="acknowledge" value="1"> Send anyway — I've checked with my colleague</label>{% endif %}
+        <button class="btn primary">Send reply</button>
+      </form>
+      <p class="small muted">Replies go from {{ reply_from }}. Free text is allowed for 24 hours after the customer's last message.</p>
+      {% else %}
+      <p class="small muted">{% if conv.contact_id %}The customer hasn't written in the last 24 hours, so WhatsApp only allows an approved template (below).{% else %}They last wrote more than 24 hours ago. Add them as a lead (Details), then send an approved template.{% endif %}</p>
+      {% endif %}
+      {% if conv.contact_id %}
+      <details class="disclose" {{ 'open' if not window_open }}><summary>Send an approved template</summary>
+        <form method="post" action="{{ url_for('inbox.send', conv_id=conv.id) }}">{{ csrf() }}<input type="hidden" name="mode" value="template">
+          <div class="field"><select name="template_key" id="tpl">{% for t in templates %}<option value="{{ t.key }}" data-fields="{{ t.fields|join(',') }}">{{ t.name }}{{ ' (marketing)' if t.category == 'marketing' }}</option>{% endfor %}</select></div>
+          {% set allf = [] %}{% for t in templates %}{% for f in t.fields %}{% if f not in allf %}{% set _ = allf.append(f) %}{% endif %}{% endfor %}{% endfor %}
+          {% for f in allf %}<div class="field tplvar" data-var="{{ f }}"><label>{{ f|replace('_',' ')|capitalize }}</label><input name="var_{{ f }}"></div>{% endfor %}
+          {% if warns %}<label class="check small"><input type="checkbox" name="acknowledge" value="1"> Send anyway — I've checked with my colleague</label>{% endif %}
+          <button class="btn">Send template</button>
+          <p class="small muted">New template messages go from {{ template_from }}. Name and sender are filled in for you. A template with an empty value is refused.</p></form></details>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="chat-empty"><div class="chat-empty-ico">💬</div><h2>Pick a chat</h2><p class="muted">Choose a conversation on the left to read it and reply. New messages appear by themselves.</p></div>
+  {% endif %}
+  </section>
+</div>
+
+{% if conv %}
+<div class="split chat-info" id="chat-info"><div>
+  <div class="card"><h2>Linked records</h2>
+    {% for o in links %}<div class="small"><a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }}</a> · {{ o.kind }}{% if o.salon_name %} · {{ o.salon_name }}{% endif %} · {{ o.stage|replace('_',' ') }}</div>{% else %}<p class="small muted">Not linked to a buyer or seller yet.</p>{% endfor %}
+    {% if other %}<form method="post" action="{{ url_for('inbox.action', conv_id=conv.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="action" value="link">
+      <select name="opportunity_id">{% for o in other %}<option value="{{ o.id }}">{{ o.ref_code }} · {{ o.kind }}</option>{% endfor %}</select><button class="btn sm">Link</button></form>{% endif %}
+    {% if not conv.contact_id %}
+      <p class="small">This number isn't in the CRM (or matches more than one contact). Find the right record — nothing is linked automatically.</p>
+      <form method="get" action="{{ url_for('inbox.thread', conv_id=conv.id) }}" class="inline"><input name="find" value="{{ search }}" placeholder="Name, BY-/SL- ref or phone"><button class="btn sm">Find</button></form>
+      {% for o in found %}<form method="post" action="{{ url_for('inbox.action', conv_id=conv.id) }}" class="inline small">{{ csrf() }}<input type="hidden" name="action" value="link"><input type="hidden" name="opportunity_id" value="{{ o.id }}">
+        {{ o.ref_code }} · {{ o.full_name }} <span class="mono">{{ o.phone_normalized }}</span> <button class="btn sm">Link to this</button></form>{% endfor %}
+      <p class="small muted">New person? Create the lead — the mobile is filled in and this chat is linked automatically.</p>
+      <p><a class="btn sm" href="{{ url_for('sellers.new', phone=conv.phone[-10:], source='whatsapp', from_conv=conv.id) }}">+ New seller lead</a>
+         <a class="btn sm" href="{{ url_for('buyers.new', phone=conv.phone[-10:], source='whatsapp', from_conv=conv.id) }}">+ New buyer</a></p>
+    {% endif %}
+  </div>
+</div><div>
+  <div class="card"><h2>Owner</h2>
+    <form method="post" action="{{ url_for('inbox.action', conv_id=conv.id) }}">{{ csrf() }}<input type="hidden" name="action" value="assign">
+      <div class="field"><select name="user_id"><option value="">Unassigned</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == conv.assigned_to }}>{{ u.full_name }}</option>{% endfor %}</select></div>
+      <div class="field"><input name="note" placeholder="Handover note (optional)"></div><button class="btn sm">Save</button></form>
+    <form method="post" action="{{ url_for('inbox.action', conv_id=conv.id) }}">{{ csrf() }}<input type="hidden" name="action" value="{{ 'close' if conv.status == 'open' else 'reopen' }}"><button class="btn sm">{{ 'Close conversation' if conv.status == 'open' else 'Reopen' }}</button></form>
+  </div>
+</div></div>
+{% endif %}
 
 {% if not wa.live %}
 <form method="post" action="{{ url_for('inbox.simulate') }}" class="card">{{ csrf() }}
@@ -30,3 +108,4 @@
   <button class="btn">Simulate incoming message</button></form>
 {% endif %}
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='inbox.js') }}" defer></script>{% endblock %}
