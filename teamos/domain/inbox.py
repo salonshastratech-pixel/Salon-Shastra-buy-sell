@@ -300,6 +300,10 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
         blocks = [b for b in blocks if not b.startswith("no consent")]  # replying to the customer's own message
     else:
         t = template(db, template_key)
+        if not batch_id and not approved:   # a marketing template with an approved utility version: that one goes
+            from . import utility_msgs as U
+            t, variables = U.prefer_utility(db, t, variables, contact_id, opportunity_id, status["live"])
+            template_key = t["key"] if t else template_key
         probs = template_problems(t, variables, status["live"])
         if probs:
             raise ValidationError({"template": "Cannot send: " + "; ".join(probs) + "."})
@@ -368,6 +372,9 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
         db.update("conversations", conv["id"], {"last_message_at": now, "last_outbound_at": now,
                                                 "last_outbound_by": actor["id"] if actor else None, "updated_at": now,
                                                 "status": "open", "unread": 0, "business_number_id": nid})
+        if actor and not system and not batch_id and res["status"] != "failed":   # a person is talking: bot waits
+            from .chat_care import pause_bot
+            pause_bot(db, conv["id"], actor["id"])
         if opportunity_id:
             db.execute("INSERT INTO conversation_links (conversation_id, opportunity_id, linked_by, linked_at) "
                        "SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM conversation_links WHERE conversation_id = ? "

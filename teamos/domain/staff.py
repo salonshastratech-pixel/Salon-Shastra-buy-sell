@@ -297,7 +297,8 @@ def from_whatsapp(db, conv: dict, profile_name: str | None, from_ad: str | None 
     if conv.get("id") and who:
         db.execute("UPDATE conversations SET assigned_to = COALESCE(assigned_to, ?) WHERE id = ?", (who, conv["id"]))
     if who:
-        T.notify(db, who, "hot_lead", f"New job seeker on WhatsApp — {profile_name or conv['phone']}",
+        from .team_alerts import new_lead
+        new_lead(db, who, profile_name or conv["phone"], "looking for a salon job", "WhatsApp",
                  f"/staff/candidates/{cid}")
     return cid
 

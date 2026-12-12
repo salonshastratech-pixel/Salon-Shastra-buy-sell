@@ -38,9 +38,14 @@ def _msg(e):
 
 
 def _list_rows(db, q):
+    """The chats, newest first — but anyone waiting 15+ minutes for an answer goes to the top, longest wait first."""
+    from ..domain import chat_care as CC
     cond = QUEUES[q][1]
     params = [g.user["id"]] if "?" in cond else []
-    return db.all(CONV_SELECT + f"WHERE {cond} ORDER BY v.unread DESC, v.last_message_at DESC LIMIT 200", params)
+    rows = [CC.decorate(r) for r in db.all(CONV_SELECT + f"WHERE {cond} ORDER BY v.unread DESC, v.last_message_at "
+                                                         "DESC LIMIT 200", params)]
+    waiting = sorted((r for r in rows if r["waiting_label"] and r["status"] == "open"), key=lambda r: -r["waiting_min"])
+    return waiting + [r for r in rows if not (r["waiting_label"] and r["status"] == "open")]
 
 
 def _queue():
@@ -50,9 +55,11 @@ def _queue():
 
 def _chat_ctx(db, conv_id: int) -> dict:
     """Everything the open chat needs (messages, records, owner, what may be sent)."""
+    from ..domain import chat_care as CC
     conv = db.one(CONV_SELECT + "WHERE v.id = ?", (conv_id,))
     if not conv:
         abort(404)
+    CC.decorate(conv)
     if conv["unread"] and conv["assigned_to"] in (None, g.user["id"]):
         db.update("conversations", conv_id, {"unread": 0})
         conv["unread"] = 0
@@ -140,6 +147,23 @@ def index():
 @require("crm.view")
 def thread(conv_id):
     return _panel(conv_id)
+
+
+@bp.route("/<int:conv_id>/bot", methods=["POST"])
+@require("crm.view")
+def bot_toggle(conv_id):
+    """Switch the automatic replies back on for this chat (or pause them by hand)."""
+    from ..domain import chat_care as CC
+    db = get_db()
+    if not db.one("SELECT id FROM conversations WHERE id = ?", (conv_id,)):
+        abort(404)
+    if request.form.get("do") == "pause":
+        CC.pause_bot(db, conv_id, g.user["id"])
+        flash("Automatic replies paused for this chat.", "ok")
+    else:
+        CC.resume_bot(db, conv_id)
+        flash("Automatic replies are back on for this chat.", "ok")
+    return redirect(url_for("inbox.thread", conv_id=conv_id))
 
 
 @bp.route("/list")

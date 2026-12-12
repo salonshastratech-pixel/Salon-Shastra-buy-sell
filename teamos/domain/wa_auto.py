@@ -131,6 +131,8 @@ def _recent(db, contact_id: int, keys: list[str], hours: float) -> bool:
     phone = db.scalar("SELECT phone_normalized FROM contacts WHERE id = ?", (contact_id,))
     if not phone:
         return False
+    from .utility_msgs import family
+    keys = family(keys)                  # a message and its utility version are the same message
     return bool(db.scalar(
         "SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.phone = ? AND "
         "m.direction = 'out' AND m.template_key IN (" + ",".join("?" * len(keys)) + ") AND m.created_at >= ? AND "
@@ -164,8 +166,10 @@ def _send(db, sender: dict, opp: dict, keys: list[str], extra: dict | None = Non
     except Exception as e:  # noqa: BLE001 — a messaging problem must never break the call or stage save
         log.exception("auto whatsapp failed")
         return {"status": "blocked", "why": f"{type(e).__name__}", "label": t["name"]}
-    return {"status": "failed" if m["status"] == "failed" else "sent", "label": t["name"], "key": t["key"],
-            "why": m.get("detail") or why, "from": I.number_label(db, m.get("from_number_id"))}
+    sent = I.template(db, m["template_key"]) if m.get("template_key") != t["key"] else t   # its utility version
+    return {"status": "failed" if m["status"] == "failed" else "sent", "label": (sent or t)["name"],
+            "key": (sent or t)["key"], "why": m.get("detail") or why,
+            "from": I.number_label(db, m.get("from_number_id"))}
 
 
 def _opp(db, opp_id):

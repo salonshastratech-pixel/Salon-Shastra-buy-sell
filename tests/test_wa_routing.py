@@ -146,7 +146,8 @@ def test_marketing_messages_wait_for_admin_approval_and_utility_goes(wa, db):
     cid = db.scalar("SELECT id FROM contacts WHERE phone_normalized = ?", ("+919300000161",))
     I.grant_marketing(db, None, cid, "test")
     I.template(db, "welcome_direct")                                     # templates in place first
-    db.execute("UPDATE message_templates SET meta_category = 'MARKETING' WHERE key = 'welcome_direct'")
+    db.execute("UPDATE message_templates SET meta_category = 'MARKETING' WHERE key IN ('welcome_direct', "
+               "'enquiry_registered_u')")          # no utility version to fall back on
     db.execute("UPDATE message_templates SET meta_category = 'UTILITY' WHERE key = 'form_link_direct'")
     shaheen = user(db, "seller@t.test")
     before = db.scalar("SELECT COUNT(*) FROM messages WHERE direction = 'out'")
@@ -181,7 +182,8 @@ def test_admin_sends_marketing_directly_and_rejected_is_not_asked_again(wa, db, 
     cid = db.scalar("SELECT id FROM contacts WHERE phone_normalized = ?", ("+919300000171",))
     I.grant_marketing(db, None, cid, "test")
     I.template(db, "welcome_direct")                                     # templates in place first
-    db.execute("UPDATE message_templates SET meta_category = 'MARKETING' WHERE key = 'welcome_direct'")
+    db.execute("UPDATE message_templates SET meta_category = 'MARKETING' WHERE key IN ('welcome_direct', "
+               "'enquiry_registered_u')")          # no utility version to fall back on
     v = _vars(db)
     harika = user(db, "buyer@t.test")
     for _ in range(2):

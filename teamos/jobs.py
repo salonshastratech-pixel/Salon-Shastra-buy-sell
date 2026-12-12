@@ -50,7 +50,9 @@ def schedule_periodic(db) -> None:
     # re-matched at once when it is saved, so this pass only catches what slipped through
     enqueue(db, "match_refresh", dedupe_key="match_refresh:" + n.strftime("%Y%m%d") + str(n.hour // 2))
     enqueue(db, "webhook_retry", dedupe_key="webhook_retry:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
+    enqueue(db, "waiting_chats", dedupe_key="waiting_chats:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
     enqueue(db, "daily_digest", dedupe_key="daily_digest:" + n.strftime("%Y%m%d%H"))  # hourly; sends once/user/day
+    enqueue(db, "team_summaries", dedupe_key="team_summaries:" + n.strftime("%Y%m%d%H"))  # morning plan / evening
     enqueue(db, "stuck_sweep", dedupe_key="stuck_sweep:" + n.strftime("%Y%m%d"))  # daily; one alert per person
     enqueue(db, "learning_propose", dedupe_key="learning_propose:" + n.strftime("%G%V"))  # weekly
     ten = n.replace(minute=(n.minute // 10) * 10, second=0)
@@ -59,7 +61,7 @@ def schedule_periodic(db) -> None:
     enqueue(db, "lead_time_backfill", dedupe_key="lead_time_backfill:v1")  # once
     enqueue(db, "wa_nudges", dedupe_key="wa_nudges:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
     enqueue(db, "wa_standing", dedupe_key="wa_standing:" + n.strftime("%Y%m%d") + str(n.hour // 6))  # 4 a day
-    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v7")    # v7: the seminar templates
+    enqueue(db, "meta_submit_new", dedupe_key="meta_submit_new:v8")    # v8: the utility versions
     enqueue(db, "webhook_retry", {"reapply_days": 4}, dedupe_key="webhook_reapply:v1")   # once: receipts missed before
     enqueue(db, "wa_templates_check", dedupe_key="wa_templates_check:" + n.strftime("%Y%m%d%H"))  # hourly  # once: new templates go to Meta
     enqueue(db, "batch_resume", dedupe_key="batch_resume:" + ten.strftime("%Y%m%d%H%M"))  # every 10 min
@@ -152,6 +154,25 @@ def wa_standing(db, payload) -> str:
         return st["error"]
     messaging.save_standing(db, st)
     return f"tier {st.get('tier')}, quality {st.get('quality')}"
+
+
+@handler("seminar_catchup")
+def seminar_catchup(db, payload) -> str:
+    """Once, queued by an admin: the seminar registration + group links to everyone who asked through the ad."""
+    from .domain import wa_flows
+    return wa_flows.seminar_catchup(db, (payload or {}).get("since") or to_iso(now_utc() - timedelta(hours=24)))
+
+
+@handler("waiting_chats")
+def waiting_chats(db, payload) -> str:
+    from .domain import chat_care
+    return chat_care.waiting_sweep(db)
+
+
+@handler("team_summaries")
+def team_summaries(db, payload) -> str:
+    from .domain import team_alerts
+    return team_alerts.summaries(db)
 
 
 @handler("meta_submit_new")

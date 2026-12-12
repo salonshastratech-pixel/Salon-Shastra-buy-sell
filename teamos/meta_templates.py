@@ -27,10 +27,12 @@ META_CATEGORY = {
     "docs_checklist_direct": "UTILITY", "funds_proof_direct": "UTILITY", "listing_live_direct": "UTILITY",
     "shortlist_update_direct": "UTILITY", "inactive_followup": "MARKETING", "market_update": "MARKETING", "optout_confirm": "REPLY",
 }
+from .domain.utility_msgs import TEMPLATES as _UT, SAMPLES as _US  # noqa: E402
+META_CATEGORY.update({k: "UTILITY" for k in _UT})
 # Example values Meta asks for when a template is submitted.
 SAMPLES = {"name": "Ravi", "sender": "Harika", "link": "https://team.salonshastra.com/f/i/abc123",
            "expires": "30 Nov 2026", "when": "Sat 30 Nov, 11:00 AM", "area": "Kondapur", "phone": "+91 90148 17273",
-           "topic": "owning a salon"}
+           "topic": "owning a salon", **_US}
 MARKETING_WORDS = re.compile(r"\b(offer|discount|deal of|limited time|new salons available|still exploring|"
                              r"hurry|best price|free)\b", re.I)
 MAX_BODY = 1024

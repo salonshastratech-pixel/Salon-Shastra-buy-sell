@@ -13,6 +13,18 @@ from teamos.timeutil import now_iso  # noqa: E402
 PW = "Test-Password-1"
 
 
+@pytest.fixture(autouse=True)
+def no_seminar_campaign(monkeypatch):
+    """The seminar ad campaign depends on today's date: off unless a test turns it on (campaign fixture)."""
+    monkeypatch.setattr("teamos.domain.academy.seminar_campaign", lambda db: False)
+
+
+@pytest.fixture
+def campaign(monkeypatch):
+    monkeypatch.setattr("teamos.domain.academy.seminar_campaign", lambda db: True)
+    return True
+
+
 @pytest.fixture
 def mfa_roles():
     return ""  # MFA is exercised in test_mfa.py, which overrides this fixture

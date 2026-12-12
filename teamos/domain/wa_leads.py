@@ -91,4 +91,12 @@ def create_from_chat(db, phone: str, kind: str, profile_name: str | None, conv_i
         db.execute("UPDATE conversations SET contact_id = ?, assigned_to = COALESCE(assigned_to, ?) WHERE id = ?",
                    (cid, owner, conv_id))
     T.add_activity(db, actor["id"], "opportunity", opp_id, "system", f"New lead from WhatsApp — {detail}.")
+    from .team_alerts import new_lead
+    tids = [t["id"] for t in db.all("SELECT id FROM tasks WHERE entity_type = 'opportunity' AND entity_id = ?",
+                                    (opp_id,))]
+    for tid in tids:                                   # the generic "assigned you a task" for the first call
+        db.execute("DELETE FROM notifications WHERE user_id = ? AND kind = 'task_assigned' AND link = ? AND "
+                   "count = 1", (owner, f"/tasks/{tid}"))
+    new_lead(db, owner, name, "wants to sell their salon" if kind == "seller" else "wants to invest in a salon",
+             "WhatsApp", f"/{'sellers' if kind == 'seller' else 'buyers'}/{opp_id}")
     return {"opportunity_id": opp_id, "created": True}

@@ -60,14 +60,14 @@ def test_seminar_questions_flow_answers_each_question(wa, db):
     assert p.tap("seminar_faq", "E-certificate")["template_key"] == "flow:seminar_cert"
 
 
-def test_the_meeting_link_never_goes_in_public_replies(wa, db):
+def test_everyone_who_asks_gets_the_group_link_to_join(wa, db):
     A.ensure_seminar(db)
     p = Phone(wa, db, "919300660008", "Usha")
     p.say("seminar")
     p.tap("seminar_info", "Ask a question")
     p.tap("seminar_faq", "Date & time")
     p.tap("seminar_time", "Register now")
-    assert not [m for m in p.inbox() if "chat.whatsapp.com" in (m["body"] or "")]
+    assert [m for m in p.inbox() if "chat.whatsapp.com" in (m["body"] or "")]        # the group is open to all
 
 
 def test_register_now_sends_the_link_asks_if_paid_and_yes_sends_the_joining_link(wa, db):
@@ -188,3 +188,75 @@ def test_a_receipt_that_comes_before_the_message_is_matched_later(app, db):
                                  "provider_message_id": "wamid.early1", "created_at": now_iso()})
     assert "matched 1" in I.retry_failed_events(db)
     assert db.scalar("SELECT status FROM messages WHERE id = ?", (mid,)) == "delivered"
+
+
+# -- the seminar ad campaign: "more info", Telugu questions, register + group -------------------------------------
+GROUP = "https://chat.whatsapp.com/Fcy91DfKUcdIknCIj3QddQ"
+
+
+def _ad(wa, db):
+    _seminar(wa, db, pay="https://payments.cashfree.com/forms/zionseminar", join=GROUP + "?s=cl")
+
+
+def test_ad_more_info_gets_the_seminar_with_payment_and_group_links(wa, db, campaign):
+    _ad(wa, db)
+    p = Phone(wa, db, "919300990001", "Suma")
+    got = p.say("Hello! Can I get more info on this?")
+    assert got["template_key"] == "flow:seminar_info"
+    assert "payments.cashfree.com/forms/zionseminar" in got["body"] and GROUP in got["body"]
+    p2 = Phone(wa, db, "919300990002", "Bru")
+    assert p2.say("Link:\n\n\nHello! Can I get more info on this?")["template_key"] == "flow:seminar_info"
+    p3 = Phone(wa, db, "919300990003", "Maria")
+    assert p3.say("Details regarding magic finger")["template_key"] == "flow:seminar_info"
+
+
+def test_any_question_in_telugu_gets_register_and_group(wa, db, campaign):
+    _ad(wa, db)
+    p = Phone(wa, db, "919300990004", "Bunny")
+    p.say("Hello! Can I get more info on this?")
+    got = p.say("Class tilugulo untumda")
+    assert got["template_key"] == "flow:seminar_reply"
+    assert "zionseminar" in got["body"] and GROUP in got["body"] and "రిజిస్టర్" in got["body"]
+    again = p.say("Join avta")                       # within minutes: no repeat burst
+    assert again["template_key"] == "flow:seminar_reply" and again["id"] == got["id"]
+    lead = _lead(db, "919300990004")
+    assert lead and db.scalar("SELECT COUNT(*) FROM activities WHERE entity_type = 'academy_lead' AND entity_id = ? "
+                              "AND body LIKE 'Seminar question%'", (lead["id"],)) >= 1
+
+
+def test_register_now_carries_the_group_link_too(wa, db, campaign):
+    _ad(wa, db)
+    p = Phone(wa, db, "919300990005", "Anusha")
+    p.say("Hello! Can I get more info on this?")
+    p.tap("seminar_info", "Register now")
+    texts = [m["body"] for m in p.inbox() if m["template_key"] == "flow:text"]
+    assert any("zionseminar" in b and GROUP in b for b in texts)
+
+
+def test_hi_from_a_seminar_person_shows_the_seminar_and_other_topics_still_work(wa, db, campaign):
+    _ad(wa, db)
+    p = Phone(wa, db, "919300990006", "Siri")
+    p.say("Hello! Can I get more info on this?")
+    assert p.say("hi")["template_key"] == "flow:seminar_info"
+    assert p.say("restart")["template_key"] == "flow:start"
+    q = Phone(wa, db, "919300990007", "Owner")
+    q.say("Hello! Can I get more info on this?")
+    assert q.say("i need staff for my salon")["template_key"] == "flow:hire_menu"
+
+
+def test_catchup_sends_the_links_once_to_everyone_who_asked_through_the_ad(wa, db):
+    _ad(wa, db)
+    a = Phone(wa, db, "919300990011", "Janu")
+    a.say("Hello! Can I get more info on this?")
+    b = Phone(wa, db, "919300990012", "Kusuma")
+    b.say("Hello! Can I get more info on this?")
+    b.say("STOP")
+    from teamos.timeutil import now_iso
+    db.execute("UPDATE conversations SET last_inbound_at = ?", (now_iso(),))   # the fake phone dates messages 2025
+    from teamos.domain import wa_flows as WF2
+    out = WF2.seminar_catchup(db, "2000-01-01T00:00:00Z")
+    assert "sent 1" in out
+    got = [m for m in a.inbox() if m["template_key"] == "flow:seminar_reply"]
+    assert got and GROUP in got[0]["body"] and "zionseminar" in got[0]["body"]
+    assert not [m for m in b.inbox() if m["template_key"] == "flow:seminar_reply"]      # opted out
+    assert "sent 0" in WF2.seminar_catchup(db, "2000-01-01T00:00:00Z")                    # never twice

@@ -58,7 +58,8 @@ def create_from_whatsapp(db, conv: dict, kind: str, profile_name: str | None, fr
         T.create_task(db, None, title=f"Call {name} — {KINDS[kind].lower()} (WhatsApp)", assignee_id=owner,
                       due_at=T.first_contact_due(10), task_type="call", priority="high", entity_type=ENTITY,
                       entity_id=rid)
-        T.notify(db, owner, "hot_lead", f"New WhatsApp enquiry — {KINDS[kind].lower()}: {name}",
+        from .team_alerts import new_lead
+        new_lead(db, owner, name, KINDS[kind].lower(), "WhatsApp ad" if from_ad else "WhatsApp",
                  f"/others/requests/{rid}")
         if conv.get("id"):
             db.execute("UPDATE conversations SET assigned_to = COALESCE(assigned_to, ?) WHERE id = ?",

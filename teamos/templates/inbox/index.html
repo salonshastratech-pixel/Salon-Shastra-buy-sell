@@ -29,7 +29,9 @@
       <div class="chat-who"><h2>{{ conv.contact_name or 'Unknown number' }}</h2>
         <div class="small muted"><span class="mono">{{ conv.phone }}</span> · {{ 'Assigned to ' ~ conv.assignee_name if conv.assignee_name else 'Unassigned' }} · <span class="badge {{ 'ok' if conv.status == 'open' else 'grey' }}">{{ conv.status }}</span>
           {% for o in links %} · <a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }}</a>{% endfor %}
-          {% if not wa.live %}<span class="badge warn">test mode — nothing is really sent</span>{% endif %}</div></div>
+          {% if not wa.live %}<span class="badge warn">test mode — nothing is really sent</span>{% endif %}
+          {% if conv.window_label %} · <span class="badge {{ 'warn' if conv.window_low else 'ok' }}" title="WhatsApp allows free replies for 24 hours after the customer's last message; after that only a paid template">⏳ Free replies for {{ conv.window_label }}</span>{% elif conv.contact_id %} · <span class="badge grey">Free-reply window closed — template only</span>{% endif %}
+          {% if conv.waiting_label %} · <span class="badge bad">⏱ waiting {{ conv.waiting_label }} for a reply</span>{% endif %}</div></div>
       <a class="btn sm" href="#chat-info">Details</a>
     </header>
 
@@ -44,6 +46,8 @@
         {% if blocks %}<p class="flash error small">Sending is blocked: {{ blocks|join('; ') }}.</p>{% endif %}
         {% if warns %}<p class="flash warn small">Heads-up: {{ warns|join('; ') }}.</p>{% endif %}
       {% endif %}
+      {% if conv.bot_paused %}<form method="post" action="{{ url_for('inbox.bot_toggle', conv_id=conv.id) }}" class="flash info small">{{ csrf() }}<input type="hidden" name="do" value="resume">🤫 <strong>Automatic replies are paused</strong> in this chat until {{ conv.bot_paused_label }}, because a team member replied. <button class="btn sm">Switch the bot back on</button></form>
+      {% else %}<form method="post" action="{{ url_for('inbox.bot_toggle', conv_id=conv.id) }}" class="small muted">{{ csrf() }}<input type="hidden" name="do" value="pause">🤖 Automatic replies are on (they pause by themselves when you reply). <button class="btn sm ghost">Pause the bot</button></form>{% endif %}
       <div class="chat-note small" id="chat-note" role="status"></div>
       {% if window_open %}
       <form method="post" action="{{ url_for('inbox.send', conv_id=conv.id) }}" class="chat-form" id="chat-form">{{ csrf() }}<input type="hidden" name="mode" value="text">

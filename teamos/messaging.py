@@ -204,6 +204,8 @@ TEMPLATES = {
                       "Hello {name}, Salon Shastra has new salons available in {area}. Reply YES if you would like a "
                       "call. Reply STOP to opt out."),
 }
+from .domain.utility_msgs import TEMPLATES as _UTILITY_TEMPLATES  # noqa: E402 — the utility versions (utility_msgs.py)
+TEMPLATES.update(_UTILITY_TEMPLATES)
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 
 

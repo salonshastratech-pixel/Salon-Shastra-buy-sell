@@ -110,7 +110,8 @@ DEFAULT_STEPS = [
      "👁️ Dark Circles Treatment — less dark circles & puffiness, brighter eyes\n\n"
      "✅ Live step-by-step demo · professional techniques · live doubt clearing · *e-certificate*\n"
      "🎁 Students get the Mummy Mask, EMS device & Dark Circles device at the best price in the market\n\n"
-     "{seminar_register}📞 Registration help: *78939 30002*\n⏳ Limited seats — tap *Register now*.", "buttons", None,
+     "✅ *Reserve your seat by registering:*\n{seminar_register}{seminar_group}📞 Registration help: *78939 30002*\n"
+     "⏳ Limited seats — register now.", "buttons", None,
      [("Register now", "register", ""), ("Ask a question", "step", "seminar_faq")]),
     # after the payment link: did they pay? Yes → the joining link at once (a counsellor checks the payment)
     ("seminar_paid_q", "academy", "Seminar: paid?", "Once you have paid, tap *Yes, I've paid* 👇 and we will send your "
@@ -605,12 +606,17 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
     if contact_id and (I.opted_out(db, contact_id) or db.scalar("SELECT do_not_contact FROM contacts WHERE id = ?",
                                                                 (contact_id,))):
         return "opted out"
+    from .chat_care import bot_paused
+    if bot_paused(conv):                 # a team member is talking to them: no automatic reply
+        return "paused: a team member is handling this chat"
     if reply_id and reply_id.startswith("f:"):
         return _on_option(db, conv, reply_id, profile_name)
     if (conv.get("flow_step") or "") in ("seminar_paid_q", "seminar_pay_later") and (
             word in PAID_WORDS or (("paid" in word or "payment done" in word) and "not" not in word)):
         _seminar_paid(db, conv, profile_name)            # typed "paid" / "done" instead of tapping the button
         return "seminar:paid"
+    if word not in MENU_WORDS | RESTART_WORDS | NOT_INTERESTED and _seminar_question(db, conv, text, profile_name):
+        return "seminar:reply"
     asked = _open_question(db, conv)
     if asked and word not in MENU_WORDS and word not in NOT_INTERESTED and not _chatter(text):
         return save_answer(db, conv, asked, text, profile_name)
@@ -627,6 +633,10 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
         if understood:
             return understood
     if not opp and not inq:
+        from . import academy as AC
+        if word not in MENU_WORDS and AC.seminar_campaign(db):   # an unclear first message while the ads run
+            send_step(db, conv, "seminar_info", profile_name, force=True)
+            return "seminar:unclear"
         return "start" if send_step(db, conv, "start", profile_name) else "start already sent"
     if word in RESTART_WORDS:          # "restart" always means the main list, even for someone we know
         send_step(db, conv, "start", profile_name, force=True)
@@ -637,7 +647,11 @@ def on_inbound(db, conv_id: int, text: str, reply_id: str | None = None, profile
         "SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND template_key LIKE 'flow:%'", (conv["id"],))
     if word in MENU_WORDS or (first_chat and word not in NOT_INTERESTED | INTERESTED):
         # "hi" / "menu" — or their very first message (e.g. the pre-filled text of a click-to-WhatsApp ad)
-        send_step(db, conv, CATEGORY_MENU[category], profile_name, force=True)
+        from . import academy as AC
+        menu = CATEGORY_MENU[category]
+        if category == "academy" and AC.seminar_campaign(db) and AC.seminar_person(db, conv["phone"]):
+            menu = "seminar_info"            # asked about the seminar: its details again, not the courses menu
+        send_step(db, conv, menu, profile_name, force=True)
         return "menu"
     if word in NOT_INTERESTED:
         send_step(db, conv, "not_interested", profile_name, force=True)
@@ -714,6 +728,10 @@ def _understand(db, conv, text: str, opp, inq, profile_name) -> str | None:
         return None
     if not opp and not inq:
         if not it["category"]:                # e.g. "more info" / "call me" from a stranger: their category first
+            from . import academy as AC
+            if it["key"] == "more_info" and AC.seminar_campaign(db):   # the seminar ad's "more info on this?"
+                send_step(db, conv, "seminar_info", profile_name, force=True)
+                return "understood:more_info:seminar"
             send_step(db, conv, "start", profile_name, force=True)
             return "understood:" + it["key"] + ":start"
         create_for_category(db, conv, it["category"], profile_name)
@@ -790,10 +808,91 @@ def _register(db, conv, profile_name) -> None:
         return
     v = variables(db, conv, opp, inq, profile_name)
     _text(db, conv, f"Great, {v['name']}! 🎉 Here is your secure payment link for the masterclass on "
-                    f"*{v['seminar_when']}* ({v['seminar_fee']}):\n{link}", opp)
+                    f"*{v['seminar_when']}* ({v['seminar_fee']}):\n{link}"
+                    + (f"\n\n{v['seminar_group']}" if v.get("seminar_group") else ""), opp)
     _note(db, opp, inq, "Sent the seminar payment link on WhatsApp")
     send_step(db, db.one("SELECT * FROM conversations WHERE id = ?", (conv["id"],)), "seminar_paid_q", profile_name,
               force=True)
+
+
+OTHER_TOPICS = ("seller", "buyer", "job", "hire", "salon_help", "chairpe")
+SEMINAR_REPLY_GAP_MIN = 10
+
+
+def _seminar_question(db, conv, text, profile_name) -> bool:
+    """Someone in the seminar flow writes anything (a question, Telugu, "join avta"): reserve the seat through the
+    payment form and join the group — in English and Telugu. Not for a clear other topic (e.g. selling a salon)."""
+    from . import academy as AC
+    from . import wa_intents as WI
+    in_flow = (conv.get("flow_step") or "").startswith("seminar")
+    if not (text or "").strip() or not (in_flow or AC.seminar_person(db, conv["phone"])):
+        return False
+    if not AC.seminar_campaign(db) and not in_flow:
+        return False
+    it, _score, _s = WI.match(db, text)
+    if it and it.get("category") in OTHER_TOPICS:
+        return False
+    v = AC.seminar_vars(db)
+    if not v["seminar_pay"]:
+        return False
+    if db.scalar("SELECT 1 FROM messages WHERE conversation_id = ? AND template_key = 'flow:seminar_reply' AND "
+                 "created_at >= ?", (conv["id"], to_iso(now_utc() - timedelta(minutes=SEMINAR_REPLY_GAP_MIN)))):
+        return True                         # just answered: the team sees the rest (no burst of repeats)
+    AC.seminar_lead(db, conv, profile_name)
+    opp, inq = _contact_bits(db, conv)
+    name = (profile_name or "").strip().split(" ")[0] if (profile_name or "").strip() else ""
+    _seminar_links_text(db, conv, opp, name, v)
+    _note(db, opp, inq, f"Seminar question on WhatsApp: “{(text or '').strip()[:160]}” — sent the registration "
+                        "and group links")
+    return True
+
+
+def _seminar_links_text(db, conv, opp, name: str, v: dict) -> None:
+    """Reserve your seat (payment form) + join the group — English and Telugu, as a free reply."""
+    body = (f"🙏 Thank you{', ' + name if name else ''}!\n\n✅ *Reserve your seat* for the masterclass on "
+            f"*{v['seminar_when']}* ({v['seminar_fee']}) by registering here:\n👉 {v['seminar_pay']}")
+    if v["seminar_group_link"]:
+        body += (f"\n\n👥 *Join our masterclass WhatsApp group* for all the details and answers to your questions:\n"
+                 f"👉 {v['seminar_group_link']}")
+    body += ("\n\n🙏 మీ సీటు రిజర్వ్ చేసుకోవడానికి పై లింక్ ద్వారా రిజిస్టర్ చేసుకోండి. పూర్తి వివరాల కోసం మా "
+             "WhatsApp గ్రూప్‌లో జాయిన్ అవ్వండి.")
+    _text(db, conv, body, opp)
+    db.execute("UPDATE messages SET template_key = 'flow:seminar_reply' WHERE id = (SELECT MAX(id) FROM messages "
+               "WHERE conversation_id = ?)", (conv["id"],))
+
+
+def seminar_catchup(db, since: str) -> str:
+    """Once: everyone who wrote the seminar ad's "more info on this?" since `since` gets the registration and group
+    links (a free reply inside their 24-hour window). Skips opted-out people and anyone who already got them."""
+    from . import academy as AC
+    v = AC.seminar_vars(db)
+    if not v["seminar_pay"]:
+        return "no payment link set"
+    window = to_iso(now_utc() - timedelta(hours=I.SERVICE_WINDOW_H))
+    sent = skipped = 0
+    rows = db.all("SELECT DISTINCT c.* FROM conversations c JOIN messages m ON m.conversation_id = c.id WHERE "
+                  "m.direction = 'in' AND LOWER(m.body) LIKE '%more info on this%' AND m.created_at >= ?", (since,))
+    for conv in rows:
+        cid = conv.get("contact_id")
+        if (conv.get("last_inbound_at") or "") < window or db.scalar(
+                "SELECT 1 FROM messages WHERE conversation_id = ? AND direction = 'out' AND (template_key = "
+                "'flow:seminar_reply' OR body LIKE ?)", (conv["id"], "%" + (v["seminar_group_link"] or "~") + "%")) \
+                or (cid and (I.opted_out(db, cid) or db.scalar("SELECT do_not_contact FROM contacts WHERE id = ?",
+                                                               (cid,)))):
+            skipped += 1
+            continue
+        said = {(r["body"] or "").strip().lower().rstrip(".!") for r in db.all(
+            "SELECT body FROM messages WHERE conversation_id = ? AND direction = 'in'", (conv["id"],))}
+        if said & I.OPT_OUT_WORDS:              # wrote STOP (also before they were a contact)
+            skipped += 1
+            continue
+        AC.seminar_lead(db, conv, None)
+        opp, inq = _contact_bits(db, conv)
+        name = ((inq or {}).get("full_name") or "").split(" ")[0] if inq else ""
+        _seminar_links_text(db, conv, opp, "" if name.lower() in ("whatsapp", "") else name, v)
+        _note(db, opp, inq, "Sent the seminar registration and WhatsApp group links (follow-up to the ad enquiry)")
+        sent += 1
+    return f"seminar links sent {sent}, skipped {skipped}"
 
 
 PAID_WORDS = {"yes", "paid", "done", "yes paid", "i paid", "i have paid", "payment done", "paid it", "completed",
@@ -979,8 +1078,9 @@ def followups(db, config=None) -> str:
     rows = db.all("SELECT * FROM conversations WHERE flow_step IS NOT NULL AND last_inbound_at IS NOT NULL AND "
                   "last_inbound_at >= ? AND last_inbound_at <= ?",
                   (to_iso(now - timedelta(hours=GIVE_UP_AFTER_H)), to_iso(now - timedelta(hours=NUDGE_AFTER_H))))
+    from .chat_care import bot_paused
     for conv in rows:
-        if conv["flow_step"] in DONE_STEPS:
+        if conv["flow_step"] in DONE_STEPS or bot_paused(conv):    # a team member is talking to them
             continue
         opp, inq = _contact_bits(db, conv)
         cid = conv.get("contact_id") or (opp or {}).get("contact_id")
@@ -1001,7 +1101,8 @@ def followups(db, config=None) -> str:
                        "WHERE conversation_id = ?)", (conv["id"],))
             send_step(db, conv, conv["flow_step"], force=True)
             nudged += 1
-        elif not sent_since(["enquiry_followup_direct", "details_pending_direct", "seminar_followup_direct"]) and \
+        elif not sent_since(["enquiry_followup_direct", "details_pending_direct", "seminar_followup_direct",
+                             "enquiry_open_u", "seminar_seat_u"]) and \
                 _template_followup(db, conv, opp, inq):
             followed += 1
     return f"{nudged} nudged, {followed} followed up with a template"

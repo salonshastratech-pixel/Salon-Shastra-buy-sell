@@ -30,6 +30,9 @@ CALL_OUTCOME_LABELS = dict(CALL_OUTCOMES)
 
 def notify(db, user_id: int | None, kind: str, title: str, link: str | None = None) -> None:
     if user_id:
+        from .team_alerts import grouped
+        if grouped(db, user_id, kind, title, link):      # folded into an unread alert of the same kind
+            return
         db.insert("notifications", {"user_id": user_id, "kind": kind, "title": title, "link": link,
                                     "created_at": now_iso()})
         try:

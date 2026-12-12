@@ -294,8 +294,9 @@ def lead_from_whatsapp(db, conv: dict, profile_name: str | None, from_ad: str | 
     if conv.get("id") and who:
         db.execute("UPDATE conversations SET assigned_to = COALESCE(assigned_to, ?) WHERE id = ?", (who, conv["id"]))
     if who:
-        T.notify(db, who, "hot_lead", f"New academy enquiry on WhatsApp — {profile_name or conv['phone']}",
-                 f"/academy/leads/{lid}")
+        from .team_alerts import new_lead
+        new_lead(db, who, profile_name or conv["phone"], "Academy course enquiry", "WhatsApp" if not from_ad else
+                 "WhatsApp ad", f"/academy/leads/{lid}")
     return lid
 
 
@@ -850,7 +851,30 @@ def seminar_vars(db) -> dict:
     b = next_seminar(db)
     return {"seminar_when": seminar_dates(db),
             "seminar_fee": format_inr(b["fee_total"]) if b and b.get("fee_total") else "₹499",
-            "seminar_register": f"👉 *Register & pay:* {b['pay_link']}\n" if b and b.get("pay_link") else ""}
+            "seminar_register": f"👉 *Register & pay:* {b['pay_link']}\n" if b and b.get("pay_link") else "",
+            "seminar_group": f"👥 *Join our masterclass WhatsApp group:* {b['join_link']}\n"
+            if b and (b.get("join_link") or "").startswith("https://chat.whatsapp.com/") else "",
+            "seminar_pay": (b or {}).get("pay_link") or "", "seminar_group_link": (b or {}).get("join_link") or ""}
+
+
+CAMPAIGN_DAYS = 5      # while a seminar is this close, the WhatsApp replies lead with it (ads are running)
+
+
+def seminar_campaign(db) -> bool:
+    """A seminar starts within CAMPAIGN_DAYS (and has not started): ad replies and unclear messages get the seminar.
+    Switches itself off once the session has begun."""
+    b = next_seminar(db)
+    start = seminar_start(b) if b else None
+    if not start:
+        return False
+    now = datetime.now(IST)
+    return now < start <= now + timedelta(days=CAMPAIGN_DAYS)
+
+
+def seminar_person(db, phone: str) -> bool:
+    """This number asked about the seminar (an Academy learner on a seminar course)."""
+    return bool(db.scalar("SELECT 1 FROM academy_leads l JOIN academy_courses c ON c.id = l.course_id WHERE "
+                          "l.phone_normalized = ? AND c.is_seminar = 1", (phone,)))
 
 
 def seminar_lead(db, conv: dict, profile_name: str | None, from_ad: str | None = None) -> int | None:
