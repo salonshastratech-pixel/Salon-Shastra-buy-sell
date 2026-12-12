@@ -157,8 +157,8 @@ def checklist(db, config=None) -> dict:
     have_token = bool(cfg("WHATSAPP_ACCESS_TOKEN"))
     have_ids = bool(cfg("WHATSAPP_PHONE_NUMBER_ID") and cfg("WHATSAPP_BUSINESS_ACCOUNT_ID"))
     if secrets_unreadable(db):
-        step("token", "Access token from Meta", False, "The saved token can't be opened on this server (FILES_KEY "
-             "differs). Paste the token again.", "bad")
+        step("token", "Access token from Meta", False, "The token saved earlier was locked with an older key and "
+             "can't be opened. Paste the token again below and press “Save & find my numbers” — that replaces it.", "bad")
     else:
         step("token", "Access token from Meta", have_token and have_ids,
              ("Saved · company number " + (cfg("WHATSAPP_DISPLAY_NUMBER") or "ID …" + str(cfg(

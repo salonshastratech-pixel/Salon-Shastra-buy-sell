@@ -213,5 +213,9 @@ def test_saving_a_secret_with_a_wrong_files_key_explains_instead_of_crashing(app
     page = login("admin@t.test").post("/admin/whatsapp", {"action": "settings", "connector": "whatsapp",
                                                            "WHATSAPP_ACCESS_TOKEN": "new-token"},
                                       follow_redirects=True).data.decode()
-    assert "is not the key the saved secrets were made with" in page
-    assert not db.scalar("SELECT COUNT(*) FROM integration_settings WHERE key = 'WHATSAPP_ACCESS_TOKEN'")
+    # a valid key that differs from the old one: the new token is saved and the unreadable old secret is cleared
+    from teamos import integrations as IG
+    with app.test_request_context():
+        assert IG.overlay(db).get("WHATSAPP_ACCESS_TOKEN") == "new-token"
+        assert not IG.secrets_unreadable(db)
+    assert db.scalar("SELECT value FROM integration_settings WHERE key = 'WHATSAPP_APP_SECRET'") == ""

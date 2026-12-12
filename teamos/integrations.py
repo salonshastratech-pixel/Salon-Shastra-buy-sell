@@ -113,6 +113,25 @@ def secrets_unreadable(db) -> bool:
     return bool(overlay(db).get("_SECRETS_UNREADABLE"))
 
 
+def clear_unreadable(db) -> list[str]:
+    """Blank every saved secret this server's FILES_KEY cannot open. Returns their names."""
+    try:
+        fer = _fernet()
+    except Exception:  # noqa: BLE001 — an invalid key: never clear anything
+        return []
+    if not fer:
+        return []
+    gone = []
+    for r in db.all("SELECT id, key, value FROM integration_settings WHERE is_secret = 1 AND value IS NOT NULL "
+                    "AND value <> ''"):
+        try:
+            fer.decrypt(r["value"].encode())
+        except Exception:  # noqa: BLE001
+            db.update("integration_settings", r["id"], {"value": "", "updated_at": now_iso()})
+            gone.append(r["key"])
+    return gone
+
+
 def describe(db) -> dict:
     """{key: 'set' / value} for the admin screen — secrets only ever as 'set'."""
     out = {}
@@ -136,8 +155,6 @@ def save(db, actor, values: dict) -> list[str]:
         except Exception:  # noqa: BLE001
             from .files import key_problem
             bad = f"is not a valid key ({key_problem()})"
-        if not bad and secrets_unreadable(db):
-            bad = "is not the key the saved secrets were made with"
         if bad:
             raise ValidationError({"FILES_KEY": f"This server's FILES_KEY {bad}, so a new secret can't be saved "
                                                 "safely. Copy FILES_KEY again exactly from the old server (Render → "
@@ -173,9 +190,12 @@ def save(db, actor, values: dict) -> list[str]:
                 db.insert("integration_settings", {"key": key, "value": stored, "is_secret": int(secret),
                                                    "updated_by": actor["id"], "updated_at": now})
             changed.append(key)
+        # secrets locked with an older FILES_KEY can never be opened again: once the admin saves new ones, drop the
+        # rest so the "can't be opened" warning goes away (they are re-entered like any missing value)
+        cleared = clear_unreadable(db) if changed else []
         if changed:
             audit.record(db, actor["id"], "integration.settings_saved", None, None,
-                         {"keys": changed})  # names only — never values
+                         {"keys": changed, "cleared_unreadable": cleared})  # names only — never values
     return changed
 
 
