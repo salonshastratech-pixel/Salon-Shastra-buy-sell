@@ -1,9 +1,10 @@
 {% extends "base.html" %}{% from "macros.html" import csrf %}
 {% block title %}{{ (conv.contact_name or conv.phone) ~ ' · ' if conv }}Chats · WhatsApp{% endblock %}
+{% block body_class %}{{ 'chat-open' if conv }}{% endblock %}
 {% block content %}
-<div class="ph"><div><h1>Chats</h1><div class="sub">Everyone who wrote to the company number. Pick a chat to read the whole conversation and reply right here.</div></div></div>
+<div class="ph chats-ph"><div><h1>Chats</h1><div class="sub hide-sm">Everyone who wrote to the company number. Pick a chat to read the whole conversation and reply right here.</div></div></div>
 {% include "whatsapp/_nav.html" %}
-{% if not wa.live %}<div class="flash warn"><strong>{{ wa.label }}.</strong> {{ wa.note }}</div>{% endif %}
+{% if not wa.live %}<div class="flash warn small"><strong>{{ wa.label }}.</strong> <span class="hide-sm">{{ wa.note }}</span></div>{% endif %}
 
 {% if uncertain %}<div class="card"><div class="card-h"><h2>Messages needing a check</h2><span class="badge bad">{{ uncertain|length }}</span></div>
   <p class="small muted">The provider did not answer in time, so these may or may not have reached the customer. They are never resent automatically — open the conversation and confirm.</p>
@@ -27,13 +28,15 @@
       <a class="chat-back" href="{{ url_for('inbox.index', q=q) }}" aria-label="Back to chats">‹</a>
       <span class="chat-av">{{ ((conv.contact_name or '#')[:1])|upper }}</span>
       <div class="chat-who"><h2>{{ conv.contact_name or 'Unknown number' }}</h2>
-        <div class="small muted"><span class="mono">{{ conv.phone }}</span> · {{ 'Assigned to ' ~ conv.assignee_name if conv.assignee_name else 'Unassigned' }} · <span class="badge {{ 'ok' if conv.status == 'open' else 'grey' }}">{{ conv.status }}</span>
+        <div class="chat-sub small muted"><span class="mono">{{ conv.phone }}</span>
+          {% if conv.window_label %}<span class="badge {{ 'warn' if conv.window_low else 'ok' }}" title="WhatsApp allows free replies for 24 hours after the customer's last message; after that only a paid template">⏳ {{ conv.window_label }} left</span>{% elif conv.contact_id %}<span class="badge grey" title="The customer hasn't written in 24 hours — only an approved template can be sent">template only</span>{% endif %}
+          {% if conv.waiting_label %}<span class="badge bad">⏱ waiting {{ conv.waiting_label }}</span>{% endif %}</div>
+        <div class="chat-more small muted">{{ 'Assigned to ' ~ conv.assignee_name if conv.assignee_name else 'Unassigned' }} · <span class="badge {{ 'ok' if conv.status == 'open' else 'grey' }}">{{ conv.status }}</span>
           {% for o in links %} · <a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }}</a>{% endfor %}
-          {% if not wa.live %}<span class="badge warn">test mode — nothing is really sent</span>{% endif %}
-          {% if conv.window_label %} · <span class="badge {{ 'warn' if conv.window_low else 'ok' }}" title="WhatsApp allows free replies for 24 hours after the customer's last message; after that only a paid template">⏳ Free replies for {{ conv.window_label }}</span>{% elif conv.contact_id %} · <span class="badge grey">Free-reply window closed — template only</span>{% endif %}
-          {% if conv.waiting_label %} · <span class="badge bad">⏱ waiting {{ conv.waiting_label }} for a reply</span>{% endif %}</div></div>
-      <a class="btn sm ghost" href="{{ url_for('inbox.quick_replies') }}" title="Saved replies — type / in the box">⚡ Quick replies</a>
-      <a class="btn sm" href="#chat-info">Details</a>
+          {% if not wa.live %} · <span class="badge warn">test mode — nothing is really sent</span>{% endif %}</div></div>
+      <a class="btn sm ghost hide-sm" href="{{ url_for('inbox.quick_replies') }}" title="Saved replies — type / in the box">⚡ Quick replies</a>
+      {% if links %}<a class="btn sm ghost head-ico show-sm" href="{{ opp_url(links[0].kind, links[0].id) }}" title="Open {{ links[0].ref_code }}" aria-label="Open the record">📇</a>{% endif %}
+      <a class="btn sm head-ico" href="#chat-info" title="About this person, notes, owner" aria-label="Details"><span class="hide-sm">Details</span><span class="show-sm">ⓘ</span></a>
     </header>
 
     <div class="chat-scroll thread" id="chat-scroll">
@@ -47,18 +50,19 @@
         {% if blocks %}<p class="flash error small">Sending is blocked: {{ blocks|join('; ') }}.</p>{% endif %}
         {% if warns %}<p class="flash warn small">Heads-up: {{ warns|join('; ') }}.</p>{% endif %}
       {% endif %}
-      {% if conv.bot_paused %}<form method="post" action="{{ url_for('inbox.bot_toggle', conv_id=conv.id) }}" class="flash info small">{{ csrf() }}<input type="hidden" name="do" value="resume">🤫 <strong>Automatic replies are paused</strong> in this chat until {{ conv.bot_paused_label }}, because a team member replied. <button class="btn sm">Switch the bot back on</button></form>
-      {% else %}<form method="post" action="{{ url_for('inbox.bot_toggle', conv_id=conv.id) }}" class="small muted">{{ csrf() }}<input type="hidden" name="do" value="pause">🤖 Automatic replies are on (they pause by themselves when you reply). <button class="btn sm ghost">Pause the bot</button></form>{% endif %}
+      {% if conv.bot_paused %}<form method="post" action="{{ url_for('inbox.bot_toggle', conv_id=conv.id) }}" class="bot-line paused small">{{ csrf() }}<input type="hidden" name="do" value="resume">🤫 <span><strong>Bot paused</strong> until {{ conv.bot_paused_label }}<span class="hide-sm"> — a team member replied</span></span> <button class="btn sm">Turn bot on</button></form>
+      {% else %}<form method="post" action="{{ url_for('inbox.bot_toggle', conv_id=conv.id) }}" class="bot-line small muted">{{ csrf() }}<input type="hidden" name="do" value="pause">🤖 <span>Auto-replies on<span class="hide-sm"> (they pause by themselves when you reply)</span></span> <button class="btn sm ghost">Pause</button></form>{% endif %}
       <div class="chat-note small" id="chat-note" role="status"></div>
       {% if window_open %}
       <form method="post" action="{{ url_for('inbox.send', conv_id=conv.id) }}" class="chat-form" id="chat-form">{{ csrf() }}<input type="hidden" name="mode" value="text">
         <div class="qr-pop" id="qr-pop" hidden></div>
-        <textarea name="text" id="chat-text" rows="1" maxlength="2000" placeholder="Type a message — or / for quick replies (e.g. /seminar). Enter sends, Shift+Enter new line" required></textarea>
+        <button type="button" class="qr-btn" id="qr-btn" title="Quick replies" aria-label="Quick replies">⚡</button>
+        <textarea name="text" id="chat-text" rows="1" maxlength="2000" placeholder="Type a message" required></textarea>
         <script type="application/json" id="qr-data">{{ quick|tojson }}</script>
         {% if warns %}<label class="check small"><input type="checkbox" name="acknowledge" value="1"> Send anyway — I've checked with my colleague</label>{% endif %}
-        <button class="btn primary">Send reply</button>
+        <button class="btn primary send-btn" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg><span class="hide-sm">Send</span></button>
       </form>
-      <p class="small muted">Replies go from {{ reply_from }}. Free text is allowed for 24 hours after the customer's last message.</p>
+      <p class="small muted hide-sm">Replies go from {{ reply_from }}. Free text is allowed for 24 hours after the customer's last message. Enter sends, Shift+Enter makes a new line.</p>
       {% else %}
       <p class="small muted">{% if conv.contact_id %}The customer hasn't written in the last 24 hours, so WhatsApp only allows an approved template (below).{% else %}They last wrote more than 24 hours ago. Add them as a lead (Details), then send an approved template.{% endif %}</p>
       {% endif %}
@@ -80,7 +84,8 @@
 </div>
 
 {% if conv %}
-<div class="split chat-info" id="chat-info"><div>
+<div class="split chat-info" id="chat-info">
+<a class="btn sm chat-info-back show-sm" href="#chat-panel">‹ Back to the chat</a><div>
   <div class="card person-card"><h2>About this person</h2>
     {% for r in people %}<div class="pc-rec">
       <div><a href="{{ r.url }}"><strong>{{ r.kind }}</strong> {{ r.ref or '' }}</a> · <span class="badge">{{ (r.stage or '')|replace('_',' ') }}</span> · {{ r.owner or 'no owner' }}</div>

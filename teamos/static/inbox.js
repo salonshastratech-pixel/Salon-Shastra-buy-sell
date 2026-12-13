@@ -64,7 +64,8 @@
     // quick replies: type "/" + shortcut, pick with the mouse, arrows + Enter, or Tab
     var qrEl = document.getElementById("qr-data"), pop = document.getElementById("qr-pop");
     var qr = qrEl ? JSON.parse(qrEl.textContent || "[]") : [], hits = [], pick = 0;
-    function qrClose() { if (pop) { pop.hidden = true; pop.innerHTML = ""; } hits = []; }
+    var compose = form.closest(".chat-compose");
+    function qrClose() { if (pop) { pop.hidden = true; pop.innerHTML = ""; } hits = []; if (compose) compose.classList.remove("qr-on"); }
     function qrUse(i) { var h = hits[i]; if (!h) return; text.value = h.text; qrClose(); grow(); text.focus(); }
     function qrShow() {
       var v = text.value;
@@ -83,8 +84,14 @@
         pop.appendChild(b);
       });
       pop.hidden = false;
+      if (compose) compose.classList.add("qr-on");   // the list may rise above the reply area
     }
     text.addEventListener("input", function () { pick = 0; qrShow(); });
+    var qrBtn = document.getElementById("qr-btn");   // phones: tap ⚡ instead of typing "/"
+    if (qrBtn) qrBtn.addEventListener("click", function () {
+      if (text.value.charAt(0) !== "/") text.value = "/";
+      pick = 0; qrShow(); text.focus();
+    });
     text.addEventListener("keydown", function (e) {
       if (hits.length) {
         if (e.key === "ArrowDown") { e.preventDefault(); pick = (pick + 1) % hits.length; qrShow(); return; }
@@ -92,12 +99,13 @@
         if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); qrUse(pick); return; }
         if (e.key === "Escape") { qrClose(); return; }
       }
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : form.submit(); }
+      // Enter sends on a computer; on a phone's on-screen keyboard Enter makes a new line (tap the send button)
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !window.matchMedia("(pointer: coarse)").matches) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : form.submit(); }
     });
     form.addEventListener("submit", function (e) {
       if (!window.fetch || !text.value.trim()) return;
       e.preventDefault();
-      var btn = form.querySelector("button"); btn.disabled = true; busy = true; say("Sending…");
+      var btn = form.querySelector(".send-btn") || form.querySelector("button"); btn.disabled = true; busy = true; say("Sending…");
       fetch(form.action, { method: "POST", body: new FormData(form), credentials: "same-origin",
                            headers: { "X-Requested-With": "fetch" } })
         .then(function (r) { return r.json(); })

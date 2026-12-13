@@ -293,7 +293,7 @@ def test_unknown_number_can_get_a_reply_and_becomes_a_lead_with_the_chat_linked(
     cid = m["conversation_id"]
     c = login("seller@t.test")
     page = c.get(f"/inbox/{cid}").data.decode()
-    assert "Send reply" in page and "New seller lead" in page and "from_conv=" in page
+    assert 'class="btn primary send-btn"' in page and "New seller lead" in page and "from_conv=" in page
     c.post(f"/inbox/{cid}/send", {"mode": "text", "text": "Thank you! May I know your name?"})
     out = db.one("SELECT * FROM messages WHERE conversation_id = ? AND direction = 'out'", (cid,))
     assert out and out["status"] == "provider_accepted" and out["sent_by"] == user(db, "seller@t.test")["id"]

@@ -1,19 +1,44 @@
 // Progressive enhancement only — every action works without JavaScript.
 (function () {
   // Mobile menu
-  var t = document.querySelector('.menu-toggle');
-  if (t) t.addEventListener('click', function () {
-    var open = document.querySelector('.side').classList.toggle('open');
-    t.setAttribute('aria-expanded', open ? 'true' : 'false');
+  var toggles = document.querySelectorAll('.menu-toggle'), t = toggles[0];
+  toggles.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var open = document.querySelector('.side').classList.toggle('open');
+      toggles.forEach(function (x) { x.setAttribute('aria-expanded', open ? 'true' : 'false'); });
+    });
   });
   // Phone menu: tap outside it or press Escape to close
   function closeSide() {
     var s = document.querySelector('.side');
-    if (s && s.classList.contains('open')) { s.classList.remove('open'); if (t) t.setAttribute('aria-expanded', 'false'); }
+    if (s && s.classList.contains('open')) { s.classList.remove('open'); toggles.forEach(function (x) { x.setAttribute('aria-expanded', 'false'); }); }
   }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSide(); });
   document.addEventListener('click', function (e) {
     if (!e.target.closest('.side') && !e.target.closest('.menu-toggle')) closeSide();
+  });
+
+  // Phones: list filters fold away behind one "Filters" button (search stays in view); open when any is in use
+  document.querySelectorAll('form.filters').forEach(function (f) {
+    var search = f.querySelector('input[type="search"]');
+    if (!search || search.parentNode !== f) return;
+    // a filter is "in use" when it differs from its first choice (selects) or is filled in (other fields)
+    var used = 0;
+    f.querySelectorAll('select[name], input[name]').forEach(function (el) {
+      if (el === search || el.type === 'hidden' || el.type === 'submit' || el.name === 'sort' || el.name === 'km') return;
+      if (el.tagName === 'SELECT') { if (el.options.length && el.value !== el.options[0].value) used++; }
+      else if ((el.type === 'checkbox' || el.type === 'radio') ? el.checked : el.value) used++;
+    });
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn sm f-toggle';
+    b.textContent = 'Filters' + (used ? ' (' + used + ')' : '');
+    b.setAttribute('aria-expanded', used ? 'true' : 'false');
+    search.insertAdjacentElement('afterend', b);
+    if (used) f.classList.add('f-open');
+    b.addEventListener('click', function () {
+      var open = f.classList.toggle('f-open');
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
   });
 
   // Confirm dangerous actions: <form data-confirm="...">

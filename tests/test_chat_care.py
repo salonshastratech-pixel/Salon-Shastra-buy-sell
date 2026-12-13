@@ -30,7 +30,7 @@ def test_a_team_reply_pauses_the_bot_and_the_button_switches_it_back_on(wa, db, 
     p.say("ok what is the price")
     assert len(p.inbox()) == before                       # no automatic reply over the team member
     page = admin.get(f"/inbox/{conv['id']}").data.decode()
-    assert "Automatic replies are paused" in page
+    assert "Bot paused" in page and "Turn bot on" in page
     admin.post(f"/inbox/{conv['id']}/bot", data={"do": "resume"})
     assert not CC.bot_paused(_conv(db, "919300880001"))
     p.say("menu")
@@ -67,7 +67,7 @@ def test_the_chat_shows_how_long_free_replies_are_still_possible(app, db, login)
     conv = CC.decorate(db.one("SELECT * FROM conversations WHERE id = ?", (m["conversation_id"],)))
     assert conv["window_label"] in ("1h 59m", "2h 00m") and conv["window_low"]
     page = login("admin@t.test").get(f"/inbox/{m['conversation_id']}").data.decode()
-    assert "Free replies for" in page
+    assert "left</span>" in page and "free replies for 24 hours" in page
     db.execute("UPDATE conversations SET last_inbound_at = ? WHERE id = ?",
                (to_iso(now_utc() - timedelta(hours=25)), m["conversation_id"]))
     assert CC.decorate(db.one("SELECT * FROM conversations WHERE id = ?", (m["conversation_id"],)))["window_label"] == ""
