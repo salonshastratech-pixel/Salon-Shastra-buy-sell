@@ -908,3 +908,29 @@ document.addEventListener("click", function (e) {
   stage.addEventListener('change', syncLost);
   syncLost();
 })();
+
+// Every form: tie each field's caption to its box, so tapping the caption focuses the box and screen readers read it.
+(function () {
+  let n = 0;
+  function link(root) {
+    root.querySelectorAll('label:not([for])').forEach(function (lab) {
+      if (lab.querySelector('input,select,textarea')) return;
+      const box = lab.parentElement;
+      if (!box) return;
+      const ctls = box.querySelectorAll(':scope > input:not([type=hidden]), :scope > select, :scope > textarea, :scope > .voice-wrap > textarea, :scope > .voice-wrap > input');
+      if (ctls.length !== 1) return;
+      const c = ctls[0];
+      if (!c.id) c.id = 'f-' + (c.name || 'x').replace(/[^\w-]/g, '') + '-' + (++n);
+      lab.htmlFor = c.id;
+    });
+    root.querySelectorAll('select:not([aria-label]), input:not([type=hidden]):not([aria-label]):not([placeholder]), textarea:not([aria-label])').forEach(function (c) {
+      if (c.labels && c.labels.length) return;
+      const prev = c.previousElementSibling;
+      const txt = (prev && /^(SPAN|B|STRONG|DIV)$/.test(prev.tagName) ? prev.textContent : '') || c.title || '';
+      if (txt.trim()) c.setAttribute('aria-label', txt.trim().slice(0, 60));
+    });
+  }
+  link(document);
+  new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) link(x); }); }); })
+    .observe(document.body, { childList: true, subtree: true });
+})();

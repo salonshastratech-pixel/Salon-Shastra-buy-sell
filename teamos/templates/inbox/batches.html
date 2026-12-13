@@ -40,7 +40,7 @@
   <h3>Message</h3>
   <div class="form-grid">
     <div class="field"><label>Batch name</label><input name="name" placeholder="e.g. Hyderabad investors — franchise invite" value="{{ form.name or '' }}"></div>
-    <div class="field"><label>Approved template</label><select name="template_key" id="tpl">{% for t in templates %}<option value="{{ t.key }}" data-fields="{{ t.fields|join(',') }}" {{ 'selected' if form.template_key == t.key }}>{{ t.name }}{{ ' — marketing' if t.category == 'marketing' or t.meta_category == 'MARKETING' }}</option>{% endfor %}</select></div>
+    <div class="field full"><label>Approved template</label><select name="template_key" id="tpl">{% for t in templates %}<option value="{{ t.key }}" data-fields="{{ t.fields|join(',') }}" {{ 'selected' if form.template_key == t.key }}>{{ t.name }}{{ ' — marketing' if t.category == 'marketing' or t.meta_category == 'MARKETING' }}</option>{% endfor %}</select></div>
     <div class="field tplvar" data-var="area"><label>Area (shown in the message)</label><input name="var_area" value="{{ form.var_area or '' }}"></div>
     <div class="field tplvar" data-var="when"><label>When</label><input name="var_when" value="{{ form.var_when or '' }}"></div>
     <div class="field tplvar" data-var="expires"><label>Expires</label><input name="var_expires" value="{{ form.var_expires or '' }}"></div>
