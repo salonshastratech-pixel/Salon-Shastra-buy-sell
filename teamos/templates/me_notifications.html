@@ -4,6 +4,18 @@
 <div class="ph"><div><h1>Alerts on my phone &amp; computer</h1>
   <div class="sub">Get a notification the moment a new lead is given to you, a lead turns hot, or a follow-up is due — even when TeamOS is closed.</div></div></div>
 
+<div class="card wa-leads-card">
+  <h2>📲 Your new leads on WhatsApp (free)</h2>
+  {% if current_user.wa_number %}
+  <p>Send <b>LEADS</b> to the company WhatsApp number <b>+91 86868 78090</b> from your phone ({{ (current_user.wa_number or '')[-10:] }}).
+     You get the list of your new leads straight away — name, number, what they asked about — and a fresh list every
+     2 hours (9 am – 9 pm) for the next 24 hours. Send <b>LEADS</b> again each morning to keep it going.</p>
+  <a class="btn primary" href="https://wa.me/918686878090?text=LEADS" target="_blank" rel="noopener">Send LEADS on WhatsApp</a>
+  {% else %}
+  <p class="muted">Ask an admin to save your WhatsApp number in TeamOS (Tools &amp; admin → Users) to get your new leads on WhatsApp.</p>
+  {% endif %}
+</div>
+
 <div class="grid g2">
 <div class="card push-card" data-push>
   <h2>This device</h2>

@@ -633,7 +633,12 @@ def process_event(db, ev: dict) -> None:
                                  business_number_id=body.get("_to_number_id"))
             if msg and media:     # keep the photo / voice note: Meta's link expires
                 WM.register(db, msg["id"], *media)
-            if msg:   # a chat from a Meta ad (or any new chat, if switched on) becomes a lead — once
+            from . import lead_digest
+            staff = lead_digest.team_member(db, body.get("from", "")) if msg else None
+            if staff:   # a team member writing to the company number (LEADS → their new-lead list): never a lead
+                with db:
+                    lead_digest.on_team_message(db, staff, msg["conversation_id"], text)
+            elif msg:   # a chat from a Meta ad (or any new chat, if switched on) becomes a lead — once
                 from . import wa_leads
                 raw = str(body.get("from", ""))
                 phone, _e = normalize_indian_mobile(raw if raw.startswith("+") else "+" + raw)

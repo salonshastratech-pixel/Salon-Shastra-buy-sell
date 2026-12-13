@@ -53,6 +53,7 @@ def schedule_periodic(db) -> None:
     enqueue(db, "waiting_chats", dedupe_key="waiting_chats:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min
     enqueue(db, "daily_digest", dedupe_key="daily_digest:" + n.strftime("%Y%m%d%H"))  # hourly; sends once/user/day
     enqueue(db, "team_summaries", dedupe_key="team_summaries:" + n.strftime("%Y%m%d%H"))  # morning plan / evening
+    enqueue(db, "lead_digests", dedupe_key="lead_digests:" + bucket.strftime("%Y%m%d%H%M"))  # every 15 min; 2-hourly each
     enqueue(db, "stuck_sweep", dedupe_key="stuck_sweep:" + n.strftime("%Y%m%d"))  # daily; one alert per person
     enqueue(db, "learning_propose", dedupe_key="learning_propose:" + n.strftime("%G%V"))  # weekly
     ten = n.replace(minute=(n.minute // 10) * 10, second=0)
@@ -173,6 +174,12 @@ def wa_media_fetch(db, payload) -> str:
 def waiting_chats(db, payload) -> str:
     from .domain import chat_care
     return chat_care.waiting_sweep(db)
+
+
+@handler("lead_digests")
+def lead_digests(db, payload) -> str:
+    from .domain import lead_digest
+    return lead_digest.run(db)
 
 
 @handler("team_summaries")
