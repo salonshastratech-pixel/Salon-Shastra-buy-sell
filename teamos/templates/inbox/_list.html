@@ -1,10 +1,10 @@
 {# The chat list (left side of the inbox; also returned by the live refresh). #}
 {% for c in rows %}<li class="chat-item {{ 'unread' if c.unread }} {{ 'on' if conv and conv.id == c.id }}" data-cid="{{ c.id }}">
   <a href="{{ url_for('inbox.index', q=q, c=c.id) }}" class="chat-link">
-    <span class="chat-av">{{ ((c.contact_name or '#')[:1])|upper }}</span>
+    <span class="chat-av av{{ c.id % 6 }}">{{ ((c.contact_name or '#')[:1])|upper }}</span>
     <span class="chat-main">
       <span class="chat-top"><span class="chat-name">{{ c.contact_name or c.phone }}</span><span class="chat-time">{{ c.last_message_at|rel if c.last_message_at else '' }}</span></span>
-      <span class="chat-last">{{ (c.last_body or 'no messages yet')[:80] }}</span>
-      <span class="chat-tags">{% if not c.contact_id %}<span class="badge warn">unknown number</span>{% endif %}{% if c.waiting_label %}<span class="badge bad" title="The customer wrote last and has had no answer">⏱ waiting {{ c.waiting_label }}</span>{% endif %}{% if c.unread %}<span class="badge bad">{{ c.unread }} new</span>{% endif %}{% if c.bot_paused %}<span class="badge grey" title="Automatic replies paused — a team member is talking">🤫 bot paused</span>{% endif %}<span class="muted">{{ c.assignee_name or 'Unassigned' }}</span></span>
+      <span class="chat-row2"><span class="chat-last">{{ (c.last_body or 'no messages yet')[:80] }}</span>{% if c.unread %}<b class="chat-unread" title="{{ c.unread }} new">{{ c.unread }}</b>{% endif %}</span>
+      <span class="chat-tags">{% if c.waiting_label %}<span class="tag-bad" title="The customer wrote last and has had no answer">⏱ waiting {{ c.waiting_label }}</span>{% endif %}{% if not c.contact_id %}<span class="tag-warn">unknown number</span>{% endif %}{% if c.bot_paused %}<span class="tag-grey" title="Automatic replies paused — a team member is talking">🤫 bot paused</span>{% endif %}<span class="tag-who">{{ c.assignee_name or 'Unassigned' }}</span></span>
     </span></a></li>
 {% else %}<li class="empty">Nothing here.</li>{% endfor %}

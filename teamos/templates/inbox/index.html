@@ -2,7 +2,7 @@
 {% block title %}{{ (conv.contact_name or conv.phone) ~ ' · ' if conv }}Chats · WhatsApp{% endblock %}
 {% block body_class %}{{ 'chat-open' if conv }}{% endblock %}
 {% block content %}
-<div class="ph chats-ph"><div><h1>Chats</h1><div class="sub hide-sm">Everyone who wrote to the company number. Pick a chat to read the whole conversation and reply right here.</div></div></div>
+<div class="ph chats-ph"><div><h1>Chats</h1></div></div>
 {% include "whatsapp/_nav.html" %}
 {% if not wa.live %}<div class="flash warn small"><strong>{{ wa.label }}.</strong> <span class="hide-sm">{{ wa.note }}</span></div>{% endif %}
 
@@ -16,9 +16,10 @@
      data-last-day="{{ msgs[-1].created_at|ist('%a %d %b %Y') if msgs else '' }}"{% endif %}>
 
   <aside class="chat-side">
-    <div class="chat-queues">{% for k, (label, _c) in QUEUES.items() %}
-      <a class="chip {{ 'on' if k == q }}" href="{{ url_for('inbox.index', q=k, c=conv.id if conv else None) }}">{{ label }} <span class="badge {{ 'warn' if counts[k] and k in ('unassigned','unmatched') else 'grey' }}">{{ counts[k] }}</span></a>{% endfor %}</div>
-    <input class="chat-search" id="chat-search" type="search" placeholder="Search chats by name or number" aria-label="Search chats">
+    {% set SHORT = {'mine': 'Mine', 'unassigned': 'Unassigned', 'unmatched': 'Unknown', 'open': 'All open', 'closed': 'Closed'} %}
+    <div class="chat-search-wrap"><input class="chat-search" id="chat-search" type="search" placeholder="Search name or number" aria-label="Search chats"></div>
+    <nav class="chat-queues" aria-label="Which chats">{% for k, (label, _c) in QUEUES.items() %}
+      <a class="qchip {{ 'on' if k == q }}" href="{{ url_for('inbox.index', q=k, c=conv.id if conv else None) }}" title="{{ label }}">{{ SHORT.get(k, label) }}{% if counts[k] %}<b class="{{ 'hot' if k in ('unassigned','unmatched','mine') }}">{{ counts[k] }}</b>{% endif %}</a>{% endfor %}</nav>
     <ul class="chat-list conv-list" id="chat-list">{% include "inbox/_list.html" %}</ul>
   </aside>
 
@@ -26,15 +27,15 @@
   {% if conv %}
     <header class="chat-head">
       <a class="chat-back" href="{{ url_for('inbox.index', q=q) }}" aria-label="Back to chats">‹</a>
-      <span class="chat-av">{{ ((conv.contact_name or '#')[:1])|upper }}</span>
+      <span class="chat-av av{{ conv.id % 6 }}">{{ ((conv.contact_name or '#')[:1])|upper }}</span>
       <div class="chat-who"><h2>{{ conv.contact_name or 'Unknown number' }}</h2>
         <div class="chat-sub small muted"><span class="mono">{{ conv.phone }}</span>
           {% if conv.window_label %}<span class="badge {{ 'warn' if conv.window_low else 'ok' }}" title="WhatsApp allows free replies for 24 hours after the customer's last message; after that only a paid template">⏳ {{ conv.window_label }} left</span>{% elif conv.contact_id %}<span class="badge grey" title="The customer hasn't written in 24 hours — only an approved template can be sent">template only</span>{% endif %}
           {% if conv.waiting_label %}<span class="badge bad">⏱ waiting {{ conv.waiting_label }}</span>{% endif %}</div>
         <div class="chat-more small muted">{{ 'Assigned to ' ~ conv.assignee_name if conv.assignee_name else 'Unassigned' }} · <span class="badge {{ 'ok' if conv.status == 'open' else 'grey' }}">{{ conv.status }}</span>
           {% for o in links %} · <a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }}</a>{% endfor %}
-          {% if not wa.live %} · <span class="badge warn">test mode — nothing is really sent</span>{% endif %}</div></div>
-      <a class="btn sm ghost hide-sm" href="{{ url_for('inbox.quick_replies') }}" title="Saved replies — type / in the box">⚡ Quick replies</a>
+</div></div>
+      <a class="btn sm ghost hide-sm" href="{{ url_for('inbox.quick_replies') }}" title="Saved replies — type / in the box">⚡<span class="wide-only"> Quick replies</span></a>
       {% if links %}<a class="btn sm ghost head-ico show-sm" href="{{ opp_url(links[0].kind, links[0].id) }}" title="Open {{ links[0].ref_code }}" aria-label="Open the record">📇</a>{% endif %}
       <a class="btn sm head-ico" href="#chat-info" title="About this person, notes, owner" aria-label="Details"><span class="hide-sm">Details</span><span class="show-sm">ⓘ</span></a>
     </header>
@@ -78,7 +79,7 @@
       {% endif %}
     </div>
   {% else %}
-    <div class="chat-empty"><div class="chat-empty-ico">💬</div><h2>Pick a chat</h2><p class="muted">Choose a conversation on the left to read it and reply. New messages appear by themselves.</p></div>
+    <div class="chat-empty"><div class="chat-empty-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg></div><h2>Pick a chat</h2><p class="muted">Choose a conversation to read it and reply.<br>New messages appear by themselves.</p></div>
   {% endif %}
   </section>
 </div>
