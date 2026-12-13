@@ -363,10 +363,10 @@ def healthz():
     import time as _t
     db = get_db()
     try:
-        db.scalar("SELECT 1")
+        db.execute("SELECT 1").fetchone()
         t0 = _t.perf_counter()
         for _ in range(3):
-            db.scalar("SELECT 1")
+            db.execute("SELECT 1").fetchone()   # straight to the database (not the per-page memory)
         db_ms = round((_t.perf_counter() - t0) * 1000 / 3, 1)   # one round trip to the database
         version = db.scalar("SELECT max(version) FROM schema_migrations")
         dead = db.scalar("SELECT COUNT(*) FROM jobs WHERE status = 'dead'")
