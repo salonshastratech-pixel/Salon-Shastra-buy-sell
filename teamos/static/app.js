@@ -934,3 +934,35 @@ document.addEventListener("click", function (e) {
   new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (x) { if (x.nodeType === 1) link(x); }); }); })
     .observe(document.body, { childList: true, subtree: true });
 })();
+
+// Personal form links (/f/i/...): answers save themselves — every few seconds while typing, on each step, and when
+// the page is left (WhatsApp's browser closed, phone locked). Files go only with the Save / Submit buttons.
+(function () {
+  var f = document.querySelector('form[data-autosave^="/f/i/"]');
+  if (!f) return;
+  var url = f.getAttribute('data-autosave'), note = f.querySelector('.autosave-note'), timer = null, dirty = false;
+  var data = function () {
+    var fd = new FormData(f);
+    f.querySelectorAll('input[type=file]').forEach(function (i) { fd.delete(i.name); });
+    fd.delete('action');
+    return fd;
+  };
+  var say = function (key) { if (note && note.dataset[key]) note.textContent = note.dataset[key]; };
+  var save = function (leaving) {
+    if (!dirty) return;
+    dirty = false;
+    if (leaving && navigator.sendBeacon) { navigator.sendBeacon(url, data()); return; }
+    fetch(url, {method: 'POST', body: data(), credentials: 'same-origin'})
+      .then(function (r) { if (r.ok) { say('savedText'); } else if (r.status !== 410 && r.status !== 404) { dirty = true; say('offlineText'); } })
+      .catch(function () { dirty = true; say('offlineText'); });
+  };
+  var later = function (e) {
+    if (e && e.target && e.target.type === 'file') return;
+    dirty = true; clearTimeout(timer); timer = setTimeout(function () { save(false); }, 3000);
+  };
+  f.addEventListener('input', later); f.addEventListener('change', later);
+  document.querySelectorAll('[data-step]').forEach(function (b) { b.addEventListener('click', function () { save(false); }); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') save(true); });
+  window.addEventListener('pagehide', function () { save(true); });
+  f.addEventListener('submit', function () { dirty = false; clearTimeout(timer); });
+})();

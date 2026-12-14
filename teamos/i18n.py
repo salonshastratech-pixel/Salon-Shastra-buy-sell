@@ -437,6 +437,9 @@ TE_RAW = {
     "We need to know who will approve the purchase.": "కొనుగోలుకు ఎవరు ఆమోదిస్తారో మాకు తెలియాలి.",
     # M10 — customer progress page
     'Your progress': 'మీ పురోగతి',
+    'Your answers are saved automatically as you type.': 'మీరు టైప్ చేస్తున్నప్పుడే మీ సమాధానాలు ఆటోమేటిక్‌గా సేవ్ అవుతాయి.',
+    'Saved automatically': 'ఆటోమేటిక్‌గా సేవ్ అయింది',
+    'Not saved yet — check your internet': 'ఇంకా సేవ్ కాలేదు — మీ ఇంటర్నెట్ చూడండి',
     'Link not recognised': 'లింక్ గుర్తించబడలేదు',
     'This link is not valid or has expired. Please ask your Salon Shastra contact for a new one.': 'ఈ లింక్ చెల్లదు లేదా గడువు ముగిసింది. కొత్త లింక్ కోసం మీ సెలూన్ శాస్త్ర సంప్రదింపు వ్యక్తిని అడగండి.',
     'This link is no longer active': 'ఈ లింక్ ఇప్పుడు పనిచేయడం లేదు',

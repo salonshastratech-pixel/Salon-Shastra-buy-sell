@@ -31,11 +31,12 @@
   {% if errors %}<p class="flash error">{{ errors.get('_') or _('Please check the highlighted answers.') }}</p>{% endif %}
 </div>
 
-<form method="post" {% if personal %}enctype="multipart/form-data"{% endif %} novalidate {% if personal %}data-stepper{% endif %}>
+<form method="post" {% if personal %}enctype="multipart/form-data" data-autosave="{{ autosave_url }}"{% endif %} novalidate {% if personal %}data-stepper{% endif %}>
   <input type="hidden" name="lang" value="{{ lang }}">
   {% if not personal %}<input type="hidden" name="form_token" value="{{ form_token }}">
   <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>{% endif %}
   <div class="stepbar" hidden><div class="stepbar-fill"></div><span class="stepbar-text small"></span></div>
+  {% if personal %}<p class="small muted autosave-note" aria-live="polite" data-saved-text="{{ _('Saved automatically') }}" data-offline-text="{{ _('Not saved yet — check your internet') }}">{{ _('Your answers are saved automatically as you type.') }}</p>{% endif %}
 
   {% if t.contact %}
   <div class="card step" data-title="{{ _('Your details') }}"><h2>{{ _('Your details') }}</h2><div class="form-grid">
@@ -95,7 +96,7 @@
     {% if not personal %}
     <label class="check {{ 'has-err' if errors.get('consent_contact') }}"><input type="checkbox" name="consent_contact" value="1" {{ 'checked' if request.form.get('consent_contact') }}> {{ _(FT.CONSENT_TEXT.service_contact[1]) }}</label>
     {% if errors.get('consent_contact') %}<div class="err">{{ errors.consent_contact }}</div>{% endif %}{% endif %}
-    {% if 'share_consent' in t.extras %}<label class="check"><input type="checkbox" name="consent_share_criteria" value="1" {{ 'checked' if request.form.get('consent_share_criteria') }}> {{ _(FT.CONSENT_TEXT.share_teaser[1]) }} {{ _('(optional)') }}</label>{% endif %}
+    {% if 'share_consent' in t.extras %}<label class="check"><input type="checkbox" name="consent_share_criteria" value="1" {{ 'checked' if share_on or request.form.get('consent_share_criteria') }}> {{ _(FT.CONSENT_TEXT.share_teaser[1]) }} {{ _('(optional)') }}</label>{% endif %}
     <p class="small muted">{{ _("Please don't guess. \"I don't know\" is a perfectly good answer - our team will ask on a call.") }}</p>
     {% if personal %}<button class="btn" name="action" value="save">{{ _('Save and finish later') }}</button> {% endif %}
     <button class="btn primary" name="action" value="submit">{{ _('Submit') }}</button>

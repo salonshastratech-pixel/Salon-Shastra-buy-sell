@@ -208,6 +208,28 @@ def mark_opened(db, inv: dict) -> None:
         inv["status"] = "opened"
 
 
+def autosave(db, inv: dict, form, ip_hash: str | None, user_agent: str | None) -> dict:
+    """Saved by the page itself while they type (no files, never a submission): a half-filled form is never lost when
+    they close WhatsApp's browser. A wrong answer is skipped, its earlier saved value kept."""
+    import json as _json
+    prev = draft_for(db, inv)
+    _a, errors, _i = collect_answers(template_for(inv), form)
+    res = save_response(db, inv, form, {}, ip_hash, user_agent, final=False)
+    if errors and prev:
+        old = _json.loads(prev["answers"] or "{}")
+        cur = _json.loads(db.scalar("SELECT answers FROM form_submissions WHERE id = ?", (res["submission_id"],)))
+        for k in errors:
+            if k in old:
+                cur[k] = old[k]
+        db.update("form_submissions", res["submission_id"], {"answers": _json.dumps(cur)})
+    return res
+
+
+def share_ticked(draft: dict | None) -> bool:
+    import json as _json
+    return bool(draft and _json.loads(draft.get("consent") or "{}").get("share_teaser"))
+
+
 def draft_for(db, inv: dict) -> dict | None:
     return db.one("SELECT * FROM form_submissions WHERE invitation_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1",
                   (inv["id"],))
@@ -295,7 +317,7 @@ def save_response(db, inv: dict, form, uploads: dict, ip_hash: str | None, user_
         raise ValidationError("This link is no longer active.")
     t = template_for(inv)
     answers, errors, ignored = collect_answers(t, form)
-    if errors:
+    if errors and final:
         raise ValidationError(errors)
     share = "share_consent" in t["extras"] and bool(form.get("consent_share_criteria"))
     now = now_iso()
@@ -331,7 +353,7 @@ def save_response(db, inv: dict, form, uploads: dict, ip_hash: str | None, user_
         if not final:
             if inv["status"] in ("sent", "opened"):
                 db.update("form_invitations", inv["id"], {"status": "started", "started_at": now})
-            return {"submission_id": sid, "documents": stored}
+            return {"submission_id": sid, "documents": stored, "errors": errors}
         has_docs = db.scalar("SELECT COUNT(*) FROM documents WHERE submission_id = ?", (sid,))
         if not answers and not has_docs:
             raise ValidationError({"_": "Please answer at least one question or attach a document before submitting."})

@@ -470,7 +470,8 @@ def personal(token):
                 return _page("public/message.html", title="Thank you",
                              message="We have received your answers. Our team will review them and get back to you. "
                                      "Nothing is shared with buyers or sellers without your permission.")
-            saved = True
+            errors = res.get("errors") or {}       # the good answers are saved; the wrong ones are pointed out
+            saved = not errors
             inv = F.resolve(db, token)
         except ValidationError as e:
             errors = e.errors
@@ -480,9 +481,32 @@ def personal(token):
     answers = json.loads(draft["answers"]) if draft else F.prefill(db, inv)
     if errors and request.method == "POST":
         answers, _e, _i = F.collect_answers(t, request.form)
+        for k in errors:                               # show exactly what they typed, so they can correct it
+            raw = (request.form.get(k) or "").strip()
+            if raw:
+                answers[k] = {"value": raw, "state": "value"}
+    share_on = bool(request.form.get("consent_share_criteria")) if request.method == "POST" else F.share_ticked(draft)
     docs = db.all("SELECT doc_type, original_name, created_at FROM documents WHERE invitation_id = ? ORDER BY id",
                   (inv["id"],))
     opp = F.load_opportunity(db, inv["opportunity_id"])
     return _page("public/form.html", t=t, kind=t["kind"], answers=answers, contact={}, errors=errors,
                  personal=True, inv=inv, saved=saved, docs=docs, first_name=opp["contact_name"].split()[0],
-                 purposes=FT.PURPOSES if inv["template_key"] == "targeted" else {})
+                 purposes=FT.PURPOSES if inv["template_key"] == "targeted" else {}, share_on=share_on,
+                 autosave_url=url_for("public.personal_save", token=token))
+
+
+@bp.route("/i/<token>/save", methods=["POST"])
+def personal_save(token):
+    """The page saves itself while they type (each step, every few seconds, and when they leave the page)."""
+    db = get_db()
+    inv = F.resolve(db, token)
+    if not inv:
+        return jsonify({"ok": False, "why": "not recognised"}), 404
+    if inv["status"] not in F.OPEN_STATES:
+        return jsonify({"ok": False, "why": inv["status"]}), 410
+    try:
+        res = F.autosave(db, inv, request.form, _ip_hash(), request.headers.get("User-Agent"))
+    except ValidationError:
+        return jsonify({"ok": False}), 400
+    _remember_lang(db, res.get("submission_id"))
+    return jsonify({"ok": True, "skipped": sorted(res.get("errors") or {})})
