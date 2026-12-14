@@ -186,6 +186,8 @@ def broadcast_ideas(db) -> list[dict]:
         if not n:
             continue
         marketing = t["category"] == "marketing" or t.get("meta_category") == "MARKETING"
+        if marketing and I.utility_only(db):
+            continue                     # utility messages only: no marketing ideas
         args = {"prefill": "1", "template_key": t["key"], "name": idea["title"],
                 "f_kinds": idea["filters"].get("kinds", []), "f_statuses": idea["filters"].get("statuses", []),
                 "f_stages": idea["filters"].get("stages", []), "f_inq_statuses": idea["filters"].get("inq_statuses", []),

@@ -1092,8 +1092,10 @@ UTILITY_ONLY_KEY = "utility_only"
 
 
 def utility_only(db) -> bool:
-    """Admin switch: never send a template Meta bills as MARKETING (₹0.86) — only utility (₹0.115) or free replies."""
-    return db.scalar("SELECT enabled FROM automation_settings WHERE key = ?", (UTILITY_ONLY_KEY,)) == 1
+    """Never send a template Meta bills as MARKETING (₹0.86) — only utility (₹0.115) or free replies. ON unless an
+    admin has switched it off (WhatsApp → Settings → Message costs): the founder's rule, 14 Dec 2026."""
+    v = db.scalar("SELECT enabled FROM automation_settings WHERE key = ?", (UTILITY_ONLY_KEY,))
+    return v is None or v == 1
 
 
 def set_utility_only(db, actor, on: bool) -> None:

@@ -104,10 +104,11 @@ def create_invitation(db, actor: dict, opp_id: int, template_key: str, channel: 
     link = f"{link_base.rstrip('/')}/f/i/{token}"
     comm = None
     with db:
-        carried = None
+        carried, replaced = None, []
         if template_key != "targeted":  # one live deep link per record: older ones stop working
-            for old in db.all("SELECT id FROM form_invitations WHERE opportunity_id = ? AND template_key = ? AND "
+            for old in db.all("SELECT id, status FROM form_invitations WHERE opportunity_id = ? AND template_key = ? AND "
                               "status IN ('sent','opened','started') ORDER BY id DESC", (opp_id, template_key)):
+                replaced.append((old["id"], old["status"]))
                 d = draft_for(db, old)
                 if d and not carried:
                     carried = d["id"]      # their half-filled answers move to the new link — nothing to retype
@@ -122,10 +123,19 @@ def create_invitation(db, actor: dict, opp_id: int, template_key: str, channel: 
         if carried:
             db.execute("UPDATE form_submissions SET invitation_id = ? WHERE id = ?", (inv_id, carried))
             db.update("form_invitations", inv_id, {"status": "started"})
+    # the link is saved (committed) BEFORE the message goes out: a person who taps it at once must find it
+    with db:
         label = "detailed form" if template_key != "targeted" else f"request for {len(field_keys)} detail(s)" + \
             (f" and {len(doc_types)} document(s)" if doc_types else "")
         if channel == "whatsapp_mock":
             comm = _send_mock_whatsapp(db, actor, opp, inv_id, template_key, link, expires, message)
+            if comm["status"] == "failed":
+                # the new link never reached them: the link they already have keeps working (answers go back to it)
+                db.update("form_invitations", inv_id, {"status": "revoked", "closed_at": now_iso()})
+                for oid, st in replaced:
+                    db.update("form_invitations", oid, {"status": st, "closed_at": None})
+                if carried and replaced:
+                    db.execute("UPDATE form_submissions SET invitation_id = ? WHERE id = ?", (replaced[0][0], carried))
             how = ("via WhatsApp — MOCK provider, nothing was actually sent" if comm["status"] == "provider_accepted"
                    else f"via WhatsApp — FAILED ({comm['detail']})")
         else:

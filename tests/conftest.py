@@ -44,6 +44,8 @@ def app(tmp_path, mfa_roles):
                                     ("fin@t.test", "Fiona Finance", "finance", "finance")]:
         db.insert("users", {"email": email, "full_name": name, "role": role, "team": team, "is_active": 1,
                             "password_hash": hash_password(PW), "created_at": now_iso()})
+    # older tests exercise the marketing paths (approvals, batches); utility-only (ON by default live) has its own tests
+    db.insert("automation_settings", {"key": "utility_only", "enabled": 0, "updated_at": now_iso()})
     db.close()
     app.test_db_url = url
     return app

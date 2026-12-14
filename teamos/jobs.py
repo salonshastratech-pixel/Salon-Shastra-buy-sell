@@ -24,9 +24,18 @@ DUE_SOON_MINUTES = 20   # reminder this long before a call-back / visit
 HANDLERS = {}
 
 
-def handler(kind):
+# Jobs that send WhatsApp messages run WITHOUT one big transaction around them: each message and its records are
+# saved as it goes. Inside one transaction a form link sent at the start of a 2-minute run would say "Link not
+# recognised" until the run ended, and a failure half-way would undo the records of messages already delivered
+# (dead links, and the retry would message people twice).
+NO_TX: set[str] = set()
+
+
+def handler(kind, tx: bool = True):
     def deco(fn):
         HANDLERS[kind] = fn
+        if not tx:
+            NO_TX.add(kind)
         return fn
     return deco
 
@@ -99,8 +108,11 @@ def run_once(db, limit: int = 20) -> int:
             fn = HANDLERS.get(job["kind"])
             if fn is None:
                 raise RuntimeError(f"No handler for job kind '{job['kind']}'")
-            with db:
+            if job["kind"] in NO_TX:
                 message = fn(db, json.loads(job["payload"] or "{}")) or ""
+            else:
+                with db:
+                    message = fn(db, json.loads(job["payload"] or "{}")) or ""
             db.execute("UPDATE jobs SET status = 'done', last_error = NULL, updated_at = ? WHERE id = ?",
                        (now_iso(), job["id"]))
             db.execute("UPDATE job_runs SET finished_at = ?, outcome = 'done', message = ? WHERE id = ?",
@@ -128,7 +140,7 @@ def worker_loop(db, interval: int = 30) -> None:  # pragma: no cover — exercis
 
 
 # -- handlers ------------------------------------------------------------------------
-@handler("wa_nudges")
+@handler("wa_nudges", tx=False)
 def wa_nudges(db, payload) -> str:
     from flask import current_app, has_app_context
 
@@ -157,7 +169,7 @@ def wa_standing(db, payload) -> str:
     return f"tier {st.get('tier')}, quality {st.get('quality')}"
 
 
-@handler("seminar_catchup")
+@handler("seminar_catchup", tx=False)
 def seminar_catchup(db, payload) -> str:
     """Once, queued by an admin: the seminar registration + group links to everyone who asked through the ad."""
     from .domain import wa_flows
@@ -170,19 +182,19 @@ def wa_media_fetch(db, payload) -> str:
     return wa_media_in.fetch(db, int((payload or {}).get("id") or 0))
 
 
-@handler("waiting_chats")
+@handler("waiting_chats", tx=False)
 def waiting_chats(db, payload) -> str:
     from .domain import chat_care
     return chat_care.waiting_sweep(db)
 
 
-@handler("lead_digests")
+@handler("lead_digests", tx=False)
 def lead_digests(db, payload) -> str:
     from .domain import lead_digest
     return lead_digest.run(db)
 
 
-@handler("team_summaries")
+@handler("team_summaries", tx=False)
 def team_summaries(db, payload) -> str:
     from .domain import team_alerts
     return team_alerts.summaries(db)
@@ -243,7 +255,7 @@ def wa_brand_images(db, payload) -> str:
     return f"added to {len(r['added'])}: {', '.join(r['added'])}; kept {len(r['kept'])}; missing {r['missing']}"
 
 
-@handler("resend_failed")
+@handler("resend_failed", tx=False)
 def resend_failed(db, payload) -> str:
     """Admin, once: resend what a refused WhatsApp number never delivered. payload {"number_id": "...", "dry": true}"""
     import json as _json
@@ -256,7 +268,7 @@ def resend_failed(db, payload) -> str:
                                                                                          if notes else "")
 
 
-@handler("spread_backlog")
+@handler("spread_backlog", tx=False)
 def spread_backlog(db, payload) -> str:
     """Admin, once after a break: re-plan everyone's overdue calls over the coming working days.
     payload {"dry": true} only reports the plan."""
@@ -269,7 +281,7 @@ def spread_backlog(db, payload) -> str:
         {u: {k: v for k, v in x.items() if k != "per_day"} for u, x in r.items()})
 
 
-@handler("batch_resume")
+@handler("batch_resume", tx=False)
 def batch_resume(db, payload) -> str:
     from .domain import broadcast as BC
     from .domain import inbox as I
@@ -327,7 +339,7 @@ def sla_sweep(db, payload) -> str:
             f"checks, {nudges['evening']} screenshot reminders, {removed} old screenshots removed")
 
 
-@handler("form_chase")
+@handler("form_chase", tx=False)
 def form_chase(db, payload) -> str:
     """Chase personal form links not completed after 48 h (one task each) and expire old links (PRD §10.4)."""
     from .domain import forms

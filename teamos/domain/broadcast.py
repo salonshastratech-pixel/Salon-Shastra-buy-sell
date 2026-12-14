@@ -235,6 +235,8 @@ def create_from_upload(db, actor, uid: int, form) -> tuple[int, dict]:
     name = (form.get("name") or "").strip() or f"{up['filename']} · {tab['name']}"
     declared = form.get("consent_declared") == "1"
     marketing = t["category"] == "marketing" or t.get("meta_category") == "MARKETING"
+    if marketing and I.utility_only(db):
+        raise ValidationError({"template": "Meta charges this template as marketing, and TeamOS is set to send utility messages only (WhatsApp → Settings → Message costs)."})
     report = {"rows": len(tab["rows"]), "invalid": 0, "duplicates": 0, "missing": 0, "added": 0, "new_contacts": 0,
               "consent_recorded": 0}
     seen = set()
@@ -402,6 +404,8 @@ def test_send(db, actor, batch_id: int) -> dict:
                                        "numbers, then try again."})
     b = db.one("SELECT * FROM batches WHERE id = ?", (batch_id,))
     t = I.template(db, b["template_key"])
+    if I.is_marketing(t) and I.utility_only(db):
+        raise ValidationError({"test": "Meta charges this template as marketing, and TeamOS is set to send utility messages only (WhatsApp → Settings → Message costs)."})
     sm = sample(db, batch_id) or {"variables": {}}
     v = sm["variables"]
     live = messaging.whatsapp_status(I._config())["live"]

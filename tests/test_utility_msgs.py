@@ -125,6 +125,13 @@ def test_utility_only_uses_the_approved_utility_version(wa, db):
     assert m["template_key"] == "enquiry_registered_u" and m["kind"] == "template"
 
 
+def test_utility_only_is_on_unless_an_admin_switched_it_off(db):
+    db.execute("DELETE FROM automation_settings WHERE key = 'utility_only'")
+    assert I.utility_only(db)
+    _utility_only(db, False)
+    assert not I.utility_only(db)
+
+
 def test_settings_page_switch(wa, db, login):
     c = login("admin@t.test")
     assert "Send utility messages only" in c.get("/admin/whatsapp").data.decode()
