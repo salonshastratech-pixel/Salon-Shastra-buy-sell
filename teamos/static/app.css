@@ -1837,3 +1837,52 @@ html .chat-panel input.chat-search, html[data-theme="dark"] .chat-panel input.ch
   .kb > .kb-col:not(:has(.kb-card)) { order: 9; }
 }
 html[data-theme="dark"] .kb-card select { background: #fff; color: #333; border-color: #d9d4cc; }
+
+/* ── New inbox (switch inbox_workspace_v2): chats · chat · lead card ── */
+.chat-panel.ws { grid-template-columns: 280px minmax(0, 1fr) 310px; height: calc(100vh - 200px); }
+.chat-panel.ws:not(.has-chat) { grid-template-columns: 280px minmax(0, 1fr); }
+.lead-card { border-left: 1px solid var(--line); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lead-card h2 { font-size: 15px; margin: 0; }
+.lc-head { display: flex; justify-content: space-between; align-items: center; }
+.lc-who { display: flex; flex-direction: column; gap: 4px; }
+.lc-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lc-box { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.lc-box summary { cursor: pointer; }
+.lc-box .field { margin: 0 0 6px; }
+.lc-box textarea, .lc-box input, .lc-box select { width: 100%; }
+.lc-sort { background: #fff7e6; border-color: #f4c36b; }
+.lc-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.lc-temp { display: flex; gap: 6px; }
+.chip-btn { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; color: inherit; }
+.chip-btn.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.lc-owner { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lc-owner select { flex: 1; min-width: 120px; width: auto; }
+.bad-text { color: #b00020; }
+.compose-tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.ctab { border: 0; background: transparent; padding: 4px 10px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; color: var(--muted); }
+.ctab.on { background: var(--brand-soft, #ffe3d5); color: inherit; font-weight: 600; }
+.note-form textarea { background: #fff8d6; border-color: #f4c36b; }
+.note-hint { flex-basis: 100%; margin: 0; }
+.chat-scroll .bubble.sys.event { background: #eef1f4; color: #54656f; font-style: normal; }
+html[data-theme="dark"] .lc-sort { background: #3a2c12; }
+html[data-theme="dark"] .note-form textarea { background: #3a3110; }
+html[data-theme="dark"] .chat-scroll .bubble.sys.event { background: #202c33; color: #8696a0; }
+@media (max-width: 1280px) {   /* not enough room for three columns: the lead card slides in from the right */
+  .chat-panel.ws, .chat-panel.ws:not(.has-chat) { grid-template-columns: 260px minmax(0, 1fr); }
+  .chat-panel.ws .lead-card { display: none; }
+  .chat-panel.ws .lead-card:target { display: flex; position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 100%);
+    z-index: 45; background: var(--bg); box-shadow: -8px 0 30px rgba(0, 0, 0, .25); }
+  .chat-panel.ws .show-sm { display: inline-flex; }
+}
+@media (max-width: 900px) {
+  .chat-panel.ws, .chat-panel.ws:not(.has-chat) { grid-template-columns: minmax(0, 1fr); }
+  .chat-panel.ws .lead-card { display: none; }
+  .chat-panel.ws .lead-card:target { display: flex; position: fixed; inset: 0; z-index: 45; background: var(--bg); border: 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
+  .chat-panel.ws.has-chat .chat-side { display: none; }
+  .chat-panel.ws:not(.has-chat) .chat-main-pane { display: none; }
+  .chat-panel.ws .chat-back { display: block; }
+}
+@media (min-width: 1281px) { .chat-panel.ws .show-sm { display: none !important; } }
+@media (max-width: 900px) { .chat-panel.ws .show-sm { display: inline-flex; } }
+/* 6-group menu: the pages of the area you're in, after the area tabs */
+.subnav a.minor { font-size: 12.5px; opacity: .8; }

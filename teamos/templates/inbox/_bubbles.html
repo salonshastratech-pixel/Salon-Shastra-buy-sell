@@ -4,7 +4,7 @@
 {% for m in msgs %}
   {% set d = m.created_at|ist('%a %d %b %Y') %}
   {% if d != ns.day %}<div class="chat-day" data-day="{{ d }}"><span>{{ d }}</span></div>{% set ns.day = d %}{% endif %}
-  {% if m.kind == 'system' and m.provider == 'internal' %}<div class="bubble sys{{ ' note' if (m.body or '').startswith('📝') }}" data-mid="{{ m.id }}">{{ m.body }} · {{ m.created_at|ist('%I:%M %p') }}</div>
+  {% if m.kind == 'system' and m.provider == 'internal' %}<div class="bubble sys{{ ' note' if (m.body or '').startswith('📝') }}{{ ' event' if m.event }}" data-mid="{{ m.id }}">{{ m.body }} · {{ m.created_at|ist('%I:%M %p') }}</div>
   {% elif m.tapped %}<div class="bubble in tap" data-mid="{{ m.id }}" title="They tapped this button / list option">
     <div class="tap-label">👆 Tapped</div><div class="tap-choice">{{ m.body }}</div>
     <div class="bubble-meta"><span class="time">{{ m.created_at|ist('%I:%M %p') }}</span></div></div>

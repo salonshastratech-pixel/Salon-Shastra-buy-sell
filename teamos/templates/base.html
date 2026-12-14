@@ -22,7 +22,7 @@
     <nav class="nav" aria-label="Main">
       {% for m in (nav.menu if nav else []) %}
       <a href="{{ m.href }}" class="{{ 'on' if m.on }}">{{ icon(m.icon) }}<span>{{ m.label }}</span>
-        {% if m.key == 'today' and nc.tasks %}<b class="count hot">{{ nc.tasks }}</b>{% elif m.key == 'talk' and (nc.whatsapp or nc.forms) %}<b class="count hot">{{ (nc.whatsapp or 0) + (nc.forms or 0) }}</b>{% endif %}</a>
+        {% if m.key == 'today' and nc.tasks %}<b class="count hot">{{ nc.tasks }}</b>{% elif m.key == 'inbox' and ((nc.whatsapp or 0) + (nc.tasks or 0)) %}<b class="count hot">{{ (nc.whatsapp or 0) + (nc.tasks or 0) }}</b>{% elif m.key == 'talk' and (nc.whatsapp or nc.forms) %}<b class="count hot">{{ (nc.whatsapp or 0) + (nc.forms or 0) }}</b>{% endif %}</a>
       {% endfor %}
     </nav>
     <div class="side-foot small">v{{ app_version }}</div>
@@ -63,7 +63,7 @@
           {% for href, label in (crumbs or []) %}<span class="sep">/</span><a href="{{ href }}">{{ label }}</a>{% endfor %}
           {% if not nav.is_home %}<span class="sep">/</span><span class="here">{{ self.title() }}</span>{% endif %}</nav>
       </div>
-      {% if nav.sub|length > 1 %}<nav class="subnav" aria-label="{{ nav.module_label }} pages">{% for s in nav.sub %}<a href="{{ s.href }}" class="{{ 'on' if s.on }}">{{ s.label }}</a>{% endfor %}</nav>{% endif %}
+      {% if nav.sub|length > 1 %}<nav class="subnav" aria-label="{{ nav.module_label }} pages">{% for s in nav.sub %}<a href="{{ s.href }}" class="{{ 'on' if s.on }}{{ ' minor' if s.minor }}">{{ s.label }}</a>{% endfor %}</nav>{% endif %}
     </div>
     {% endif %}
     <main class="content">
@@ -79,7 +79,7 @@
 <nav class="tabbar" aria-label="Quick">
   <a href="{{ url_for('main.my_day') }}" class="{{ 'on' if _mk == 'today' }}">{{ icon('sun') }}<span>Today</span>{% if nc.tasks %}<b class="tb-n">{{ nc.tasks }}</b>{% endif %}</a>
   {% if can('crm.view') %}
-  <a href="{{ url_for('inbox.index') }}" class="{{ 'on' if _mk == 'talk' }}">{{ icon('chat') }}<span>Chats</span>{% if nc.whatsapp %}<b class="tb-n">{{ nc.whatsapp }}</b>{% endif %}</a>
+  <a href="{{ url_for('inbox.index') }}" class="{{ 'on' if _mk in ('talk', 'inbox') }}">{{ icon('chat') }}<span>Chats</span>{% if nc.whatsapp %}<b class="tb-n">{{ nc.whatsapp }}</b>{% endif %}</a>
   <a href="{{ url_for('sellers.index') }}" class="{{ 'on' if _mk == 'owners' }}">{{ icon('store') }}<span>Owners</span></a>
   <a href="{{ url_for('buyers.index') }}" class="{{ 'on' if _mk == 'buyers' }}">{{ icon('briefcase') }}<span>Buyers</span></a>
   {% endif %}

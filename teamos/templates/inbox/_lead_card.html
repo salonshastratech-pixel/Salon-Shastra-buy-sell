@@ -1,0 +1,72 @@
+{# The live lead card beside the chat (new inbox). Every button goes through the record's own module. #}
+{% from "macros.html" import csrf %}
+{% set r = card.main %}
+<div class="lc-head"><h2>Lead card</h2><a class="btn sm ghost show-sm" href="#chat-panel">‹ Chat</a></div>
+{% if not r %}
+  <p class="small muted">This number has no record yet.</p>
+  {% if conv.contact_id or conv.phone %}
+  <p class="small">New person? Add them where they belong — the mobile is filled in and this chat is linked.</p>
+  <p class="lc-new"><a class="btn sm" href="{{ url_for('sellers.new', phone=conv.phone[-10:], source='whatsapp', from_conv=conv.id) }}">🏪 Salon owner</a>
+     <a class="btn sm" href="{{ url_for('buyers.new', phone=conv.phone[-10:], source='whatsapp', from_conv=conv.id) }}">💼 Buyer</a></p>
+  {% endif %}
+{% else %}
+  <div class="lc-who">
+    <div><a href="{{ r.url }}"><strong>{{ r.kind }}</strong> {{ r.ref or '' }}</a></div>
+    <div class="lc-tags"><span class="badge {{ 'ok' if r.open else 'grey' }}">{{ r.stage_label }}</span>
+      {% if r.temp in ('hot', 'warm', 'cold') %}<span class="badge {{ 'bad' if r.temp == 'hot' else 'warn' if r.temp == 'warm' else 'grey' }}">{{ dict(TEMPS)[r.temp] }}</span>{% endif %}
+      <span class="small muted">{{ r.owner or 'no owner yet' }}</span></div>
+    {% if r.what %}<div class="small">{{ r.what }}</div>{% endif %}
+  </div>
+
+  {% if r.to_sort %}
+  <form method="post" action="{{ url_for('others.sort', iid=r.id) }}" class="lc-box lc-sort">{{ csrf() }}
+    <div class="small"><strong>Sort this lead</strong> — after the call, who are they?</div>
+    <input name="note" placeholder="What you learned (optional)" maxlength="500">
+    <div class="lc-btns"><button class="btn sm" name="to" value="seller">🏪 Salon owner</button>
+      <button class="btn sm" name="to" value="buyer">💼 Buyer</button>
+      <button class="btn sm" name="to" value="academy">🎓 Academy</button>
+      <button class="btn sm" name="to" value="job">🧑‍🔧 Job seeker</button></div>
+  </form>
+  {% endif %}
+
+  {% if r.can_temp %}
+  <form method="post" action="{{ url_for('inbox.card_action', conv_id=conv.id) }}" class="lc-temp">{{ csrf() }}
+    <input type="hidden" name="do" value="temp"><input type="hidden" name="etype" value="{{ r.etype }}"><input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="q" value="{{ q }}">
+    {% for k, label in TEMPS %}<button class="chip-btn {{ 'on' if r.temp == k }}" name="temp" value="{{ k }}" {{ 'aria-pressed=true' if r.temp == k }}>{{ label }}</button>{% endfor %}
+  </form>
+  {% endif %}
+
+  <div class="lc-box">
+    <div class="small"><strong>Next</strong>{% if r.overdue %} <span class="badge bad">overdue</span>{% endif %}</div>
+    {% for t in r.tasks %}<div class="small lc-task">📌 {{ t.title }}{% if t.due_at %} — <span class="{{ 'bad-text' if t.due_at < now_iso }}">{{ t.due_at|ist('%a %d %b, %I:%M %p') }}</span>{% endif %}{% if t.who %} · {{ t.who }}{% endif %}</div>
+    {% else %}<div class="small muted">No open task.</div>{% endfor %}
+  </div>
+
+  {% if r.can_call %}
+  <details class="lc-box lc-call" {{ 'open' if r.overdue or r.to_sort }}><summary><strong>📞 Log a call</strong></summary>
+  <form method="post" action="{{ url_for('inbox.card_action', conv_id=conv.id) }}">{{ csrf() }}
+    <input type="hidden" name="do" value="call"><input type="hidden" name="etype" value="{{ r.etype }}"><input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="q" value="{{ q }}">
+    <div class="field"><label>How did it go?</label><select name="outcome" required><option value="">Choose…</option>{% for k, label in r.outcomes %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></div>
+    <div class="field"><label>What you learned</label><textarea name="note" rows="2" maxlength="3000" placeholder="e.g. Wants the Saturday seminar; will pay tonight"></textarea></div>
+    {% if r.etype in ('opportunity', 'inquiry') %}<div class="field"><label>Next step</label><input name="next_title" maxlength="200" placeholder="e.g. Call back about the visit"></div>{% endif %}
+    <div class="field"><label>When{% if r.etype in ('academy_lead', 'staff_candidate') %} (next follow-up){% endif %}</label><input type="datetime-local" name="next_due"></div>
+    {% if r.etype == 'opportunity' and r.tasks %}<div class="field"><label>This call finishes</label><select name="complete_task_id"><option value="">— nothing —</option>{% for t in r.tasks %}<option value="{{ t.id }}">{{ t.title }}</option>{% endfor %}</select></div>{% endif %}
+    <button class="btn sm primary">Save the call</button>
+    <p class="small muted">Saved on {{ r.ref or 'the record' }} exactly like the record page (the usual after-call WhatsApp included).</p>
+  </form></details>
+  {% endif %}
+
+  {% if r.notes %}<div class="lc-box"><div class="small"><strong>Latest notes</strong></div>
+    {% for n in r.notes %}<div class="small muted">🗒 {{ n.at|ist('%d %b') }} {{ n.who or '' }}: {{ (n.body or '')[:160] }}</div>{% endfor %}</div>{% endif %}
+
+  {% if card.others %}<div class="lc-box"><div class="small"><strong>Also in TeamOS</strong></div>
+    {% for o in card.others %}<div class="small"><a href="{{ o.url }}">{{ o.kind }} {{ o.ref or '' }}</a> · {{ o.stage_label }}</div>{% endfor %}</div>{% endif %}
+{% endif %}
+
+<div class="lc-box">
+  <form method="post" action="{{ url_for('inbox.action', conv_id=conv.id) }}" class="lc-owner">{{ csrf() }}<input type="hidden" name="action" value="assign">
+    <label class="small"><strong>Chat owner</strong></label>
+    <select name="user_id" aria-label="Chat owner"><option value="">Nobody</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == conv.assigned_to }}>{{ u.full_name }}</option>{% endfor %}</select>
+    <button class="btn sm">Save</button></form>
+  <form method="post" action="{{ url_for('inbox.action', conv_id=conv.id) }}">{{ csrf() }}<input type="hidden" name="action" value="{{ 'close' if conv.status == 'open' else 'reopen' }}"><button class="btn sm ghost">{{ '✓ Mark resolved' if conv.status == 'open' else 'Reopen' }}</button></form>
+</div>

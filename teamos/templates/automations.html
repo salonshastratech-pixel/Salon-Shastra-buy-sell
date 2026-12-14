@@ -25,6 +25,12 @@
   </div>{% endfor %}
 </div>
 
+<div class="card" id="new-screens"><div class="card-h"><h2>New screens (try them)</h2></div>
+  <p class="small muted">Each starts off. Switching one on changes it for the whole team; switching it off brings back today's screen exactly.</p>
+  {% for f in features %}<div class="auto-row"><div><strong>{{ f.label }}</strong> <span class="badge {{ 'ok' if f.on else 'grey' }}">{{ 'on' if f.on else 'off' }}</span><div class="small muted">{{ f.what }}</div></div>
+    <div class="auto-act">{% if can('settings.manage') %}<form method="post">{{ csrf() }}<input type="hidden" name="key" value="feature:{{ f.name }}"><input type="hidden" name="on" value="{{ '0' if f.on else '1' }}"><button class="btn sm {{ '' if f.on else 'primary' }}">{{ 'Switch off' if f.on else 'Switch on' }}</button></form>{% endif %}</div></div>{% endfor %}
+</div>
+
 <div class="split">
   <div class="card"><div class="card-h"><h2>Quiet hours</h2>{% if o.quiet_on %}<span class="badge ok">on</span>{% else %}<span class="badge grey">off</span>{% endif %}</div>
     <p class="small">No bulk WhatsApp between <strong>{{ o.quiet_label }}</strong> (India time). One-to-one messages your team sends by hand are not affected.{% if o.quiet_now and o.quiet_on %} <span class="badge warn">quiet now</span>{% endif %}</p>

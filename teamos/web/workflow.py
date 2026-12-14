@@ -28,6 +28,16 @@ def automations():
     if request.method == "POST":
         key = request.form.get("key") or ""
         on = request.form.get("on") == "1"
+        if key.startswith("feature:"):          # PRD v2 switches for the new screens (start off)
+            from ..domain import features as FT
+            try:
+                FT.set_on(db, g.user, key[8:], on)
+                flash(f"{FT.FEATURES[key[8:]][0]}: {'on' if on else 'off'}.", "ok")
+            except PermissionDenied:
+                abort(403)
+            except ValidationError as e:
+                flash(_err(e), "error")
+            return redirect(url_for("workflow.automations"))
         try:
             A.set_enabled(db, g.user, key, on, request.form.get("note"))
             label = ("Everything" if key == "_all" else "Quiet hours" if key == "quiet_hours"
@@ -38,7 +48,8 @@ def automations():
         except ValidationError as e:
             flash(_err(e), "error")
         return redirect(url_for("workflow.automations"))
-    return render_template("automations.html", o=A.overview(db, current_app.config))
+    from ..domain import features as FT
+    return render_template("automations.html", o=A.overview(db, current_app.config), features=FT.all_states(db))
 
 
 # -- Saved searches --------------------------------------------------------------------------------------------

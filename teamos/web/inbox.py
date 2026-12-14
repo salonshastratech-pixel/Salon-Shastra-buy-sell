@@ -33,6 +33,45 @@ QUEUES = {"mine": ("Assigned to me", "v.status = 'open' AND v.assigned_to = ?"),
           "open": ("All open", "v.status = 'open'"), "closed": ("Closed", "v.status = 'closed'")}
 
 
+def _v2(db) -> bool:
+    """PRD v2 Phase 1: the 3-column inbox with the lead card (switch "inbox_workspace_v2", off by default)."""
+    from ..domain import features as FT
+    return FT.is_on(db, "inbox_workspace_v2")
+
+
+def _due_cond() -> str:
+    """Chats whose person has a call / task due by the end of today (India time)."""
+    from datetime import datetime, time, timedelta
+    from ..timeutil import IST, to_iso
+    eod = to_iso(datetime.combine(datetime.now(IST).date(), time(23, 59, 59), IST))
+    assert "'" not in eod
+    open_ac = "('new','attempting','counselling','visit_booked','visited','slot_booked','on_hold')"
+    open_st = "('new','attempting','screening','interview','approved','proposed','on_hold')"
+    return ("v.status = 'open' AND (EXISTS (SELECT 1 FROM tasks t WHERE t.status = 'open' AND t.due_at <= '" + eod +
+            "' AND ((t.entity_type = 'opportunity' AND t.entity_id IN (SELECT o.id FROM opportunities o JOIN contacts c "
+            "ON c.id = o.contact_id WHERE c.phone_normalized = v.phone)) OR (t.entity_type = 'academy_lead' AND "
+            "t.entity_id IN (SELECT a.id FROM academy_leads a WHERE a.phone_normalized = v.phone)) OR (t.entity_type = "
+            "'staff_candidate' AND t.entity_id IN (SELECT s.id FROM staff_candidates s WHERE s.phone_normalized = "
+            "v.phone)) OR (t.entity_type = 'inquiry' AND t.entity_id IN (SELECT i.id FROM inquiries i WHERE "
+            "i.phone_normalized = v.phone)))) OR EXISTS (SELECT 1 FROM academy_leads a WHERE a.phone_normalized = "
+            "v.phone AND a.stage IN " + open_ac + " AND a.next_follow_up_at <= '" + eod + "') OR EXISTS (SELECT 1 FROM "
+            "staff_candidates s WHERE s.phone_normalized = v.phone AND s.stage IN " + open_st +
+            " AND s.next_follow_up_at <= '" + eod + "'))")
+
+
+def _queues(db) -> dict:
+    if not _v2(db):
+        return QUEUES
+    return {"open": ("All open chats", "v.status = 'open'"),
+            "mine": ("Assigned to me", "v.status = 'open' AND v.assigned_to = ?"),
+            "unassigned": ("Nobody's yet", "v.status = 'open' AND v.assigned_to IS NULL"),
+            "unread": ("Not read yet", "v.status = 'open' AND v.unread > 0"),
+            "waiting": ("They wrote last — waiting for us", "v.status = 'open' AND v.last_inbound_at IS NOT NULL AND "
+                        "(v.last_outbound_at IS NULL OR v.last_outbound_at < v.last_inbound_at)"),
+            "due": ("A call or task is due today", _due_cond()),
+            "closed": ("Resolved", "v.status = 'closed'")}
+
+
 def _msg(e):
     return " ".join(str(v) for v in e.errors.values())
 
@@ -40,7 +79,7 @@ def _msg(e):
 def _list_rows(db, q):
     """The chats, newest first — but anyone waiting 15+ minutes for an answer goes to the top, longest wait first."""
     from ..domain import chat_care as CC
-    cond = QUEUES[q][1]
+    cond = _queues(db)[q][1]
     params = [g.user["id"]] if "?" in cond else []
     rows = [CC.decorate(r) for r in db.all(CONV_SELECT + f"WHERE {cond} ORDER BY v.unread DESC, v.last_message_at "
                                                          "DESC LIMIT 200", params)]
@@ -50,7 +89,7 @@ def _list_rows(db, q):
 
 def _queue():
     q = request.args.get("q", "mine")
-    return q if q in QUEUES else "mine"
+    return q if q in _queues(get_db()) else "mine"
 
 
 def _chat_ctx(db, conv_id: int) -> dict:
@@ -101,6 +140,47 @@ def _window_open(conv) -> bool:
     return bool(conv["last_inbound_at"] and conv["last_inbound_at"] >= to_iso(now_utc() - timedelta(hours=24)))
 
 
+def _window_ends(conv) -> str | None:
+    """When the free-reply window closes (for the live countdown)."""
+    from datetime import timedelta
+    from ..timeutil import parse_iso, to_iso
+    if not _window_open(conv):
+        return None
+    return to_iso(parse_iso(conv["last_inbound_at"]) + timedelta(hours=24))
+
+
+EVENT_KINDS = ("stage_change", "call", "assignment")
+
+
+def _with_events(db, conv, msgs) -> list:
+    """The person's record events (calls, stage changes, owner changes, hot / warm / cold) as small lines in the chat,
+    in time order. They are shown only — never sent."""
+    from ..domain import inbox_card as IC
+    if not msgs:
+        return msgs
+    recs = IC._records(db, conv)
+    if not recs:
+        return msgs
+    since = msgs[0]["created_at"]
+    rows = []
+    for r in recs:
+        rows += db.all("SELECT a.kind, a.body, a.call_outcome, a.at, u.full_name AS who FROM activities a LEFT JOIN users u "
+                       "ON u.id = a.actor_id WHERE a.entity_type = ? AND a.entity_id = ? AND a.at >= ? AND (a.kind IN "
+                       "('stage_change', 'call', 'assignment') OR (a.kind = 'note' AND a.body LIKE 'Marked %')) "
+                       "ORDER BY a.at LIMIT 50", (r["etype"], r["id"], since))
+    if not rows:
+        return msgs
+    from ..domain import tasks as T
+    ev = []
+    for a in rows:
+        icon = {"call": "📞", "stage_change": "➡️", "assignment": "👤"}.get(a["kind"], "🏷")
+        what = (T.CALL_OUTCOME_LABELS.get(a["call_outcome"] or "", "") + " — " if a["kind"] == "call" and
+                a["call_outcome"] else "") + (a["body"] or ("Call logged" if a["kind"] == "call" else ""))
+        ev.append({"id": 0, "event": True, "kind": "system", "provider": "internal", "direction": "out",
+                   "created_at": a["at"], "body": f"{icon} {a['who'] or 'TeamOS'}: {what[:200]}"})
+    return sorted(msgs + ev, key=lambda m: m["created_at"])
+
+
 def _panel(conv_id: int | None):
     """The inbox: chats on the left, the open conversation (whole chat + reply box) on the right."""
     db = get_db()
@@ -108,13 +188,25 @@ def _panel(conv_id: int | None):
     ctx = _chat_ctx(db, conv_id) if conv_id else {"conv": None}
     if conv_id and "q" not in request.args:
         q = "open" if ctx["conv"]["status"] == "open" else "closed"     # the chat shows up in the list beside it
+    queues = _queues(db)
     counts = {k: db.scalar("SELECT COUNT(*) FROM conversations v WHERE " + c, [g.user["id"]] if "?" in c else [])
-              for k, (_l, c) in QUEUES.items()}
+              for k, (_l, c) in queues.items()}
     uncertain = db.all("SELECT m.*, v.phone, c.full_name AS contact_name FROM messages m JOIN conversations v ON v.id = "
                        "m.conversation_id LEFT JOIN contacts c ON c.id = v.contact_id WHERE m.status = 'uncertain' "
                        "ORDER BY m.id DESC")
     team_numbers = db.all("SELECT full_name, wa_phone_number_id FROM users WHERE wa_phone_number_id IS NOT NULL AND "
                           "is_active = 1 ORDER BY full_name")
+    if _v2(db):
+        from ..domain import inbox_card as IC
+        extra = {}
+        if ctx.get("conv"):
+            extra = {"card": IC.card(db, ctx["conv"]), "TEMPS": IC.TEMPS, "now_iso": now_iso(),
+                     "last_mid": ctx["msgs"][-1]["id"] if ctx["msgs"] else 0,
+                     "window_ends": _window_ends(ctx["conv"])}
+            ctx["msgs"] = _with_events(db, ctx["conv"], ctx["msgs"])
+        return render_template("inbox/workspace.html", rows=_list_rows(db, q), q=q, counts=counts, QUEUES=queues,
+                               uncertain=uncertain, team_numbers=team_numbers, STATUS=I.STATUS_LABELS,
+                               wa=messaging.whatsapp_status(current_app.config), **ctx, **extra)
     return render_template("inbox/index.html", rows=_list_rows(db, q), q=q, counts=counts, QUEUES=QUEUES,
                            uncertain=uncertain, team_numbers=team_numbers, STATUS=I.STATUS_LABELS,
                            wa=messaging.whatsapp_status(current_app.config), **ctx)
@@ -260,6 +352,38 @@ def _back(conv_id):
 def _opp_for(db, conv):
     return db.scalar("SELECT opportunity_id FROM conversation_links WHERE conversation_id = ? ORDER BY linked_at DESC "
                      "LIMIT 1", (conv["id"],))
+
+
+@bp.route("/<int:conv_id>/card", methods=["POST"])
+@login_required
+def card_action(conv_id):
+    """Lead card beside the chat (new inbox): log the call or set hot / warm / cold on the person's record."""
+    from ..domain import inbox_card as IC
+    from ..domain import wa_auto as W
+    from ..domain.errors import PermissionDenied
+    db = get_db()
+    if not _v2(db):
+        abort(404)
+    conv = db.one("SELECT * FROM conversations WHERE id = ?", (conv_id,))
+    if not conv:
+        abort(404)
+    f = request.form
+    etype, rid = f.get("etype") or "", f.get("rid", type=int) or 0
+    try:
+        if f.get("do") == "call":
+            res = IC.log_call(db, g.user, conv, etype, rid, f)
+            flash("Call logged on the record.", "ok")
+            W.tell(res)
+        elif f.get("do") == "temp":
+            IC.set_temp(db, g.user, conv, etype, rid, f.get("temp") or "")
+            flash("Saved.", "ok")
+        else:
+            abort(400)
+    except PermissionDenied:
+        abort(403)
+    except ValidationError as e:
+        flash(_msg(e) if isinstance(e.errors, dict) else str(e.errors), "error")
+    return redirect(url_for("inbox.thread", conv_id=conv_id, q=f.get("q") or None) + "#lead-card")
 
 
 @bp.route("/<int:conv_id>/send", methods=["POST"])

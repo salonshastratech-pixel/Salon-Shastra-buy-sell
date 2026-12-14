@@ -137,6 +137,109 @@ PARENT = {
 }
 
 
+# -- PRD v2: the same pages in 6 groups (switch "nav_six_pillars", off by default) -------------------------------
+# Each pillar is made of "areas"; an area is an old module (all its pages) or a few named pages. Nothing is removed:
+# every page of MODULES is in exactly one area below (checked by a test).
+_PAGE = {p[1] + repr(sorted(p[2].items())): p for m in MODULES for p in m["pages"]}
+
+
+def _p(endpoint, **args):
+    return _PAGE[endpoint + repr(sorted(args.items()))]
+
+
+PILLARS = [
+    {"key": "inbox", "label": "Inbox", "icon": "chat", "areas": [
+        ("Chats", [_p("inbox.index"), _p("whatsapp.home"), _p("forms.inbox")]),
+        ("My day", [p for p in BY_KEY["today"]["pages"]]),
+    ]},
+    {"key": "leads", "label": "Leads", "icon": "store", "areas": [
+        ("To sort", BY_KEY["others"]["pages"]),
+        ("Salon owners", BY_KEY["owners"]["pages"]),
+        ("Buyers", BY_KEY["buyers"]["pages"]),
+        ("Academy", BY_KEY["academy"]["pages"]),
+        ("Jobs", BY_KEY["staff"]["pages"]),
+    ]},
+    {"key": "deals", "label": "Deals", "icon": "link", "areas": [
+        ("Matching & deals", BY_KEY["deals"]["pages"]),
+    ]},
+    {"key": "broadcasts", "label": "Broadcasts", "icon": "inbox", "areas": [
+        ("Send to many", [_p("inbox.batches"), _p("inbox.approvals"), _p("admin.templates")]),
+    ]},
+    {"key": "automations", "label": "Automations", "icon": "sun", "areas": [
+        ("Automations", [_p("wa_flows.index"), _p("workflow.automations"), _p("channels.lead_ads")]),
+    ]},
+    {"key": "settings", "label": "Reports & settings", "icon": "cog", "areas": [
+        ("Reports", BY_KEY["reports"]["pages"]),
+        ("Team", BY_KEY["team"]["pages"]),
+        ("Settings", [_p("admin.whatsapp")] + [p for p in BY_KEY["admin"]["pages"] if p[1] not in (
+            "workflow.automations", "admin.templates", "channels.lead_ads")]),
+    ]},
+]
+PILLAR_BY_KEY = {p["key"]: p for p in PILLARS}
+# old module → pillar, with single pages that moved to another pillar
+MODULE_PILLAR = {"today": "inbox", "talk": "inbox", "owners": "leads", "buyers": "leads", "academy": "leads",
+                 "staff": "leads", "others": "leads", "deals": "deals", "reports": "settings", "team": "settings",
+                 "admin": "settings"}
+ENDPOINT_PILLAR = {"inbox.batches": "broadcasts", "inbox.batch": "broadcasts", "inbox.approvals": "broadcasts",
+                   "admin.templates": "broadcasts", "wa_flows.": "automations", "wa_media.": "automations",
+                   "workflow.automations": "automations", "channels.lead_ads": "automations",
+                   "inbox.quick_replies": "automations", "admin.whatsapp": "settings"}
+MODULE_AREA = {"today": "My day", "talk": "Chats", "owners": "Salon owners", "buyers": "Buyers", "academy": "Academy",
+               "staff": "Jobs", "others": "To sort", "deals": "Matching & deals", "reports": "Reports", "team": "Team",
+               "admin": "Settings"}
+
+
+def pillar_for(endpoint: str) -> str | None:
+    for k, v in ENDPOINT_PILLAR.items():
+        if endpoint == k or (k.endswith(".") and endpoint.startswith(k)):
+            return v
+    return MODULE_PILLAR.get(module_for(endpoint) or "")
+
+
+def _pillar_nav(db, user, ep) -> tuple[dict | None, list[dict], list[dict]]:
+    """(pillar, sub-navigation, main menu) for the 6-group layout. The sub-navigation shows each area's first page,
+    then the other pages of the area you are in."""
+    key = pillar_for(ep)
+    pil = PILLAR_BY_KEY.get(key) if key else None
+
+    def href(p):
+        try:
+            return url_for(p[1], **p[2])
+        except Exception:  # noqa: BLE001
+            return None
+
+    def is_on(p):
+        return p[1] == ep and all(request.args.get(k) == str(v) for k, v in p[2].items()) and (
+            p[2] or not any(request.args.get(k) for k in ("queue", "kind")))
+
+    sub = []
+    if pil:
+        area_now = None
+        for label, pages in pil["areas"]:
+            if any(is_on(p) or p[1] == ep for p in pages):
+                area_now = label
+                break
+        if not area_now:
+            area_now = MODULE_AREA.get(module_for(ep) or "")
+        for label, pages in pil["areas"]:
+            ok = [p for p in pages if _allowed(db, user, p[3]) and href(p)]
+            if not ok:
+                continue
+            first = ok[0]
+            sub.append({"label": label if len(pil["areas"]) > 1 else first[0], "href": href(first),
+                        "on": is_on(first) or (label == area_now and not any(is_on(p) for p in ok))})
+            if label == area_now:
+                for p in ok[1:]:
+                    sub.append({"label": p[0], "href": href(p), "on": is_on(p), "minor": True})
+    menu = []
+    for pl in PILLARS:
+        first = next((p for _l, pages in pl["areas"] for p in pages if _allowed(db, user, p[3]) and href(p)), None)
+        if first:
+            menu.append({"key": pl["key"], "label": pl["label"], "icon": pl["icon"], "href": href(first),
+                         "on": pl["key"] == key})
+    return pil, sub, menu
+
+
 def module_for(endpoint: str) -> str | None:
     if endpoint in ENDPOINT_MODULE:
         return ENDPOINT_MODULE[endpoint]
@@ -182,6 +285,10 @@ def context(db) -> dict:
             on = endpoint == ep and all(request.args.get(k) == str(v) for k, v in args.items()) and (
                 args or not any(request.args.get(k) for k in ("queue", "kind")))
             sub.append({"label": label, "href": href, "on": on})
+    from ..domain import features as FT
+    if FT.is_on(db, "nav_six_pillars"):
+        pil, sub, menu6 = _pillar_nav(db, user, ep)
+        mod = {"key": pil["key"], "label": pil["label"], "icon": pil["icon"]} if pil else None
     home = sub[0]["href"] if sub else url_for("main.my_day")
     is_home = any(s["on"] for s in sub)
     parent = PARENT.get(ep)
@@ -197,6 +304,8 @@ def context(db) -> dict:
         except Exception:  # noqa: BLE001
             continue
         menu.append({"key": m["key"], "label": m["label"], "icon": m["icon"], "href": href, "on": m["key"] == key})
+    if FT.is_on(db, "nav_six_pillars"):
+        menu = menu6
     links = []
     if ep in ("sellers.detail", "buyers.detail") and user_can(db, user, "crm.view"):
         oid = (request.view_args or {}).get("opp_id")
