@@ -90,3 +90,28 @@ def test_buyer_side_has_the_same_permission_tick(app, db, login):
     c.post(f"/buyers/{opp}/call", {"outcome": "connected", "note": "ok", "contact_ok": "1",
                                    "next_title": "Call back", "next_due": "2030-01-01T11:00"})
     assert _consent(db, opp) == []
+
+
+def test_a_refused_call_keeps_what_was_typed(app, db, login):
+    """'Connected' on the only task with no next step is refused — the notes typed on the phone must come back."""
+    from test_forms import new_seller, new_buyer
+    for make, side in ((new_seller, "sellers"), (new_buyer, "buyers")):
+        c, opp = make(login, db, phone="93006 6100" + ("7" if side == "sellers" else "8"))
+        tid = db.scalar("SELECT id FROM tasks WHERE entity_id = ? AND status = 'open'", (opp,))
+        r = c.post(f"/{side}/{opp}/call", {"outcome": "connected", "complete_task_id": tid,
+                                          "note": "Owner wants 40 lakh, lease till 2029"}, follow_redirects=True)
+        page = r.data.decode()
+        assert "next action" in page and "Call logged" not in page
+        assert "Owner wants 40 lakh, lease till 2029" in page                    # typed notes are back
+        assert '<option value="connected" selected' in page
+        assert "Owner wants 40 lakh" not in c.get(f"/{side}/{opp}").data.decode()  # only once
+
+
+def test_call_still_saves_when_the_picked_task_was_closed_in_another_tab(app, db, login):
+    from test_forms import new_seller
+    c, opp = new_seller(login, db, phone="93006 61009")
+    tid = db.scalar("SELECT id FROM tasks WHERE entity_id = ? AND status = 'open'", (opp,))
+    db.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (tid,))
+    c.post(f"/sellers/{opp}/call", {"outcome": "connected", "complete_task_id": tid, "note": "Spoke",
+                                    "next_title": "Call back", "next_due": "2030-01-01T11:00"})
+    assert db.scalar("SELECT COUNT(*) FROM activities WHERE kind = 'call' AND entity_id = ?", (opp,)) == 1

@@ -132,6 +132,12 @@ def can_act_on_task(db, user: dict, task: dict) -> bool:
             or user_can(db, user, "crm.assign"))
 
 
+def can_complete_now(db, actor: dict, task_id: int) -> bool:
+    """Still open and theirs to close (a task picked on the call form may have been closed in another tab)."""
+    task = db.one("SELECT * FROM tasks WHERE id = ?", (task_id,))
+    return bool(task and task["status"] == "open" and can_act_on_task(db, actor, task))
+
+
 def complete_task(db, actor: dict, task_id: int, outcome: str, next_title: str | None = None,
                   next_due: str | None = None, next_assignee_id: int | None = None) -> None:
     task = db.one("SELECT * FROM tasks WHERE id = ?", (task_id,))

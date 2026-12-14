@@ -1,5 +1,5 @@
 """Seller management screens."""
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
 
 from ..db import get_db
 from ..domain import sellers as S
@@ -153,6 +153,8 @@ def detail(opp_id):
     from ..domain import advisor
     from ..domain import timeline as TL
     ctx.update(crm_timeline=TL.build(db, opp), lead_speed=TL.speed(opp), price_guide=advisor.price_guide(raw_listing))
+    cd = session.pop("call_draft", None)          # a call that was refused: its notes come back
+    ctx["cd"] = cd if cd and cd.get("opp") == opp_id else {}
     return render_template("sellers/detail.html", **ctx)
 
 
@@ -201,6 +203,8 @@ def call(opp_id):
                    f.get("next_title"), parse_local_input(f.get("next_due")))
     except ValidationError as e:
         flash(" ".join(e.errors.values()), "error")
+        session["call_draft"] = {"opp": opp_id, **{k: (f.get(k) or "")[:4000] for k in (
+            "outcome", "note", "next_title", "next_due", "complete_task_id", "contact_ok", "marketing_ok")}}
         return _back(opp_id)
     flash("Call logged.", "ok")
     from ..domain import inbox as _I

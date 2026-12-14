@@ -66,12 +66,12 @@
       <div class="card-h"><h2>Log a call</h2>{% if opp.last_contact_at %}<span class="small muted">Last contact {{ opp.last_contact_at|rel }}</span>{% endif %}</div>
       {% if opp.do_not_contact %}<p class="muted">This contact asked not to be contacted. Calls cannot be logged as outreach.</p>{% else %}
       <form method="post" action="{{ url_for('buyers.call', opp_id=opp.id) }}" class="form-grid">{{ csrf() }}
-        <div class="field"><label>Outcome</label><select name="outcome" required><option value="">Choose…</option>{% for v, l in CALL_OUTCOMES %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
-        <div class="field"><label>Also complete task</label><select name="complete_task_id"><option value="">— none —</option>{% for t in tasks %}<option value="{{ t.id }}" {{ 'selected' if loop.first and t.task_type in ('first_contact','call','review') }}>{{ t.title }}</option>{% endfor %}</select></div>
-        <div class="field full"><label>What was said</label><textarea name="note" placeholder="Budget, must-haves, objections, commitments"></textarea></div>
-        <div class="field"><label>Next action</label><input name="next_title" placeholder="e.g. Send detailed buyer form"></div>
-        <div class="field"><label>Next action date &amp; time</label><input type="datetime-local" name="next_due" data-required-with="next_title"></div>
-        {% set sc = consents.get('service_contact') %}{% if not (sc and sc.granted) %}<label class="check small full"><input type="checkbox" name="contact_ok" value="1"> They agreed we can send their form and updates about this enquiry on WhatsApp <span class="muted">(needed before any form link or WhatsApp can go to them)</span></label>{% endif %}
+        <div class="field"><label>Outcome</label><select name="outcome" required><option value="">Choose…</option>{% for v, l in CALL_OUTCOMES %}<option value="{{ v }}" {{ 'selected' if cd.outcome == v }}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Also complete task</label><select name="complete_task_id"><option value="">— none —</option>{% for t in tasks %}<option value="{{ t.id }}" {{ 'selected' if (cd.complete_task_id == t.id|string) or (not cd and loop.first and t.task_type in ('first_contact','call','review')) }}>{{ t.title }}</option>{% endfor %}</select></div>
+        <div class="field full"><label>What was said</label><textarea name="note" placeholder="Budget, must-haves, objections, commitments">{{ cd.note or '' }}</textarea></div>
+        <div class="field"><label>Next action</label><input name="next_title" placeholder="e.g. Send detailed buyer form" value="{{ cd.next_title or '' }}" {{ 'autofocus' if cd and not cd.next_title }}></div>
+        <div class="field"><label>Next action date &amp; time</label><input type="datetime-local" name="next_due" data-required-with="next_title" value="{{ cd.next_due or '' }}"></div>
+        {% set sc = consents.get('service_contact') %}{% if not (sc and sc.granted) %}<label class="check small full"><input type="checkbox" name="contact_ok" value="1" {{ 'checked' if cd.contact_ok }}> They agreed we can send their form and updates about this enquiry on WhatsApp <span class="muted">(needed before any form link or WhatsApp can go to them)</span></label>{% endif %}
         <label class="check small full"><input type="checkbox" name="marketing_ok" value="1"> They agreed to get new salon opportunities and updates on WhatsApp</label>
         <div class="full"><button class="btn primary">Save call</button> <span class="small muted">A next action is required unless another task stays open. "Not interested" or "Disqualified" with no next action closes the record, with your note as the reason.</span></div>
       </form>{% endif %}

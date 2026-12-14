@@ -761,7 +761,7 @@ def log_call(db, actor, opp: dict, outcome: str, note: str, complete_task_id: in
             T.create_task(db, actor, title=next_title, assignee_id=opp["primary_owner_id"] or actor["id"],
                           due_at=next_due, task_type="call" if outcome in S.NO_ANSWER else "follow_up",
                           priority="normal", entity_type="opportunity", entity_id=opp["id"])
-        if complete_task_id:
+        if complete_task_id and T.can_complete_now(db, actor, complete_task_id):   # closed meanwhile: just log the call
             T.complete_task(db, actor, complete_task_id, f"Call: {T.CALL_OUTCOME_LABELS[outcome]}"
                             + (f" — {note.strip()}" if note and note.strip() else ""))
         if opp["stage"] == "new" and outcome in S.NO_ANSWER | {"wrong_number"}:
