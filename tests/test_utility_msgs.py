@@ -70,3 +70,64 @@ def test_a_utility_version_meta_also_calls_marketing_is_not_used(wa, db):
     _marketing(db, "welcome_direct", "enquiry_registered_u")
     t, _v = U.prefer_utility(db, I.template(db, "welcome_direct"), {}, opp["contact_id"], opp["id"], False)
     assert t["key"] == "welcome_direct"                              # stays marketing → waits for the admin
+
+
+def _utility_only(db, on=True):
+    I.set_utility_only(db, user(db, "admin@t.test"), on)
+
+
+def test_utility_only_never_sends_a_marketing_priced_template(wa, db):
+    """Utility only (WhatsApp → Settings): a marketing-priced template becomes a free reply when the person wrote in the
+    last 24 hours, else it is not sent at all — not even by an admin or after approval. Its utility version still goes."""
+    from datetime import timedelta
+    from teamos.timeutil import now_utc, to_iso
+    opp = _lead(wa, db, "919300770005")
+    _marketing(db, "welcome_direct", "enquiry_registered_u", "funds_proof")    # no usable utility version
+    _utility_only(db)
+    admin = user(db, "admin@t.test")
+    db.execute("UPDATE conversations SET last_inbound_at = ? WHERE phone = ?", (to_iso(now_utc()), opp["phone_normalized"]))
+    # they wrote just now: the same words go as a normal (free) reply, never as the template
+    m = I.send(db, admin, contact_id=opp["contact_id"], opportunity_id=opp["id"], template_key="welcome_direct",
+               variables=W.variables_for(db, admin, opp), acknowledge=True)
+    assert m["kind"] == "text" and m["template_key"] == "welcome_direct" and "Salon Shastra" in m["body"]
+    # 24 hours later: not sent, nothing queued for approval
+    db.execute("UPDATE conversations SET last_inbound_at = ? WHERE phone = ?",
+               (to_iso(now_utc() - timedelta(hours=25)), opp["phone_normalized"]))
+    n = db.scalar("SELECT COUNT(*) FROM messages WHERE direction = 'out'")
+    import pytest
+    from teamos.domain.errors import ValidationError
+    with pytest.raises(ValidationError) as e:
+        I.send(db, admin, contact_id=opp["contact_id"], opportunity_id=opp["id"], template_key="welcome_direct",
+               variables=W.variables_for(db, admin, opp), acknowledge=True)
+    assert "utility messages only" in str(e.value.errors)
+    with pytest.raises(ValidationError):
+        I.send(db, admin, contact_id=opp["contact_id"], opportunity_id=opp["id"], template_key="welcome_direct",
+               variables=W.variables_for(db, admin, opp), system=True, approved=True)
+    assert db.scalar("SELECT COUNT(*) FROM messages WHERE direction = 'out'") == n
+    assert I.approvals(db) == []
+    # a batch with a marketing template can't even be created
+    with pytest.raises(ValidationError):
+        I.create_batch(db, admin, "Offer", "franchise_invite", "all_buyers", {})
+    # switched off again: the old behaviour (admin may send it)
+    _utility_only(db, False)
+    m = I.send(db, admin, contact_id=opp["contact_id"], opportunity_id=opp["id"], template_key="welcome_direct",
+               variables=W.variables_for(db, admin, opp), acknowledge=True)
+    assert m["kind"] == "template"
+
+
+def test_utility_only_uses_the_approved_utility_version(wa, db):
+    opp = _lead(wa, db, "919300770006")
+    _marketing(db, "welcome_direct")
+    _utility_only(db)
+    admin = user(db, "admin@t.test")
+    m = I.send(db, admin, contact_id=opp["contact_id"], opportunity_id=opp["id"], template_key="welcome_direct",
+               variables=W.variables_for(db, admin, opp), acknowledge=True, approved=True)
+    assert m["template_key"] == "enquiry_registered_u" and m["kind"] == "template"
+
+
+def test_settings_page_switch(wa, db, login):
+    c = login("admin@t.test")
+    assert "Send utility messages only" in c.get("/admin/whatsapp").data.decode()
+    c.post("/admin/whatsapp", {"action": "utility_only", "on": "1"})
+    assert I.utility_only(db)
+    assert "Allow marketing again" in c.get("/admin/whatsapp").data.decode()

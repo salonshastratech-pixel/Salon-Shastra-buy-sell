@@ -64,6 +64,18 @@
   </li>{% endfor %}
 </ol></div>
 
+<div class="card" id="costs"><div class="card-h"><h2>Message costs</h2>{% if utility_only %}<span class="badge ok">Utility only</span>{% else %}<span class="badge warn">Marketing allowed</span>{% endif %}</div>
+  <p class="small">Meta charges ₹0.115 for a <b>utility</b> message (an update on the person's own enquiry) and ₹0.86 for a <b>marketing</b> one. Replies within 24 hours of the person writing to us are free.</p>
+  <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="utility_only">
+    {% if utility_only %}<input type="hidden" name="on" value="0">
+    <span class="small"><b>On:</b> every message uses its utility version. A message Meta bills as marketing is sent as a free reply when the person wrote in the last 24 hours, otherwise it is not sent.</span>
+    <button class="btn sm">Allow marketing again</button>
+    {% else %}<input type="hidden" name="on" value="1">
+    <span class="small"><b>Off:</b> marketing-priced templates can still go out (after admin approval).</span>
+    <button class="btn sm primary">Send utility messages only</button>{% endif %}
+  </form>
+</div>
+
 <div class="split">
   <div class="card" id="numbers"><div class="card-h"><h2>Team WhatsApp numbers</h2></div>
     <p class="small">Most team members use the <strong>WhatsApp Business app on their phone</strong>: fill in only their number. It goes into automatic messages (“call or WhatsApp me on …”), and the WhatsApp buttons open their own app with a ready message. Fill the <em>Meta phone number ID</em> only when that number has been moved onto the company's WhatsApp API (it then can't be used in the phone app).</p>

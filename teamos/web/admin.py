@@ -373,6 +373,12 @@ def _integrations_page(template: str):
         except ValueError as e:
             flash(str(e), "error")
         return redirect(request.path + "#standing")
+    if act == "utility_only":
+        on = request.form.get("on") == "1"
+        I.set_utility_only(db, g.user, on)
+        flash("Utility messages only: ON — nothing Meta bills as marketing will be sent." if on
+              else "Utility-only is OFF — marketing-priced templates can be sent again (with admin approval).", "ok")
+        return redirect(request.path + "#costs")
     if act == "wa_discover":
         return _wa_discover(db)
     if act == "wa_pick":
@@ -422,6 +428,7 @@ def _integrations_page(template: str):
                            TIER_LABEL=messaging.TIER_LABEL, secrets_unreadable=IG.secrets_unreadable(db),
                            key_problem=__import__("teamos.files", fromlist=["key_problem"]).key_problem(),
                            ck=H.checklist(db, cfg), team_status=H.team_numbers(db), discovered=_discovered(db),
+                           utility_only=I.utility_only(db),
                            team=db.all("SELECT id, full_name, role, wa_number, wa_phone_number_id FROM users WHERE "
                                        "is_active = 1 AND role <> 'finance' ORDER BY full_name"))
 

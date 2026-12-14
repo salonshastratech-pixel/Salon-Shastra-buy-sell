@@ -288,6 +288,7 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
     conv = conversation_for(db, contact["phone_normalized"], contact_id)
     variables = dict(variables or {})
     t = None
+    as_text = False
     if text is not None:  # free text: only as a reply inside the customer-service window
         if not text.strip():
             raise ValidationError({"text": "Write a message."})
@@ -300,13 +301,24 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
         blocks = [b for b in blocks if not b.startswith("no consent")]  # replying to the customer's own message
     else:
         t = template(db, template_key)
-        if not batch_id and not approved:   # a marketing template with an approved utility version: that one goes
+        if not batch_id and (not approved or utility_only(db)):   # its approved utility version goes instead
             from . import utility_msgs as U
             t, variables = U.prefer_utility(db, t, variables, contact_id, opportunity_id, status["live"])
             template_key = t["key"] if t else template_key
         probs = template_problems(t, variables, status["live"])
         if probs:
             raise ValidationError({"template": "Cannot send: " + "; ".join(probs) + "."})
+        if is_marketing(t) and utility_only(db):
+            window_ok = conv["last_inbound_at"] and conv["last_inbound_at"] >= to_iso(
+                now_utc() - timedelta(hours=SERVICE_WINDOW_H))
+            if not window_ok or batch_id:
+                audit.record(db, actor["id"] if actor else None, "message.blocked", "contact", contact_id,
+                             {"reasons": ["utility only: Meta bills this template as marketing"],
+                              "template": template_key}, outcome="denied")
+                raise ValidationError({"send": "Not sent: Meta charges this message as marketing, and TeamOS is set "
+                                               "to send utility messages only. Use a utility message, or reply once "
+                                               "the person writes to us (replies are free)."})
+            as_text = True       # they wrote in the last 24 hours: the same words as a normal reply — free
         category = t["category"]
         if batch_id and t.get("meta_category") == "MARKETING":
             category = "marketing"           # Meta bills and limits it as marketing: only people who agreed to updates
@@ -321,6 +333,8 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
         raise ValidationError({"send": "Not sent: " + "; ".join(blocks) + "."})
     if warns and not acknowledge and not system:
         raise CollisionWarning("Heads-up: " + "; ".join(warns) + ". Send anyway?")
+    if as_text:
+        text, t = body, None     # sent as a plain reply (the template key is kept on the record for repeat checks)
     if t is not None and is_marketing(t) and not approved and not batch_id and (
             system or not (actor and user_can(db, actor, "settings.manage"))):
         # Meta charges for marketing messages: they wait for an admin (a bulk batch is approved as a whole)
@@ -335,7 +349,7 @@ def send(db, actor, *, contact_id: int, opportunity_id: int | None = None, templ
 
     def _go(number_id):
         try:
-            return prov.send(contact["phone_normalized"], body, template_key, from_number_id=number_id,
+            return prov.send(contact["phone_normalized"], body, template_key if t else None, from_number_id=number_id,
                              template_name=(t["provider_name"] or MT.meta_name(t["key"])) if t else None,
                              language=t["language"] if t else "en",
                              params=[MT.clean_param(variables.get(p, "")) for p in
@@ -836,6 +850,9 @@ def create_batch(db, actor, name: str, template_key: str, audience: str, variabl
     if t and not batch_allowed(t):
         raise ValidationError({"template": "This template carries a personal link or is system-only, so it can't go in a "
                                            "batch. Send it from each person's record instead."})
+    if t and is_marketing(t) and utility_only(db):
+        raise ValidationError({"template": "Meta charges this template as marketing, and TeamOS is set to send utility "
+                                           "messages only (WhatsApp → Settings)."})
     probs = [p for p in template_problems(t, {**variables, "name": "x", "sender": "x", "phone": "x"},
                                           messaging.whatsapp_status(_config())["live"])]
     if probs:
@@ -1069,6 +1086,27 @@ def resume_batches(db) -> str:
 
 # -- marketing messages wait for an admin -----------------------------------------------------------------------
 APPROVAL_DAYS = 3        # a marketing message nobody approved in this time is dropped (it would be stale)
+
+
+UTILITY_ONLY_KEY = "utility_only"
+
+
+def utility_only(db) -> bool:
+    """Admin switch: never send a template Meta bills as MARKETING (₹0.86) — only utility (₹0.115) or free replies."""
+    return db.scalar("SELECT enabled FROM automation_settings WHERE key = ?", (UTILITY_ONLY_KEY,)) == 1
+
+
+def set_utility_only(db, actor, on: bool) -> None:
+    if not user_can(db, actor, "settings.manage"):
+        raise PermissionDenied("settings.manage")
+    now = now_iso()
+    if db.scalar("SELECT 1 FROM automation_settings WHERE key = ?", (UTILITY_ONLY_KEY,)):
+        db.execute("UPDATE automation_settings SET enabled = ?, updated_by = ?, updated_at = ? WHERE key = ?",
+                   (1 if on else 0, actor["id"], now, UTILITY_ONLY_KEY))
+    else:
+        db.insert("automation_settings", {"key": UTILITY_ONLY_KEY, "enabled": 1 if on else 0, "updated_by": actor["id"],
+                                          "updated_at": now, "note": "Only utility WhatsApp templates"})
+    audit.record(db, actor["id"], "settings.utility_only", "settings", None, {"on": bool(on)})
 
 
 def is_marketing(t: dict | None) -> bool:
