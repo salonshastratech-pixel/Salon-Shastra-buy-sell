@@ -111,12 +111,28 @@ def card(db, conv: dict) -> dict:
                             "'open' ORDER BY t.due_at LIMIT 3", (r["etype"], r["id"]))
         r["overdue"] = any(t["due_at"] and t["due_at"] < now_iso() for t in r["tasks"])
         r["is_buyer"] = r["kind"] == "Buyer"
+        from . import features as FT
+        if FT.is_on(db, "lead_buckets_tags"):
+            from . import buckets as BK
+            from . import tags as TG
+            r["bucket"] = BK.bucket(BK.type_of(r["etype"], r["kind"]) or "", r["stage"], r["temp"])
+            r["tags"] = TG.of(db, r["etype"], r["id"])
+            r["can_lose"] = r["open"] and r["etype"] in ("opportunity", "inquiry")
     ranked = sorted(recs, key=lambda r: (0 if (r["etype"] == "opportunity" and r["id"] == linked) else 1,
                                          0 if r["open"] else 1, 0 if not r["to_sort"] else 1))
     return {"main": ranked[0] if ranked else None, "others": ranked[1:], "linked_opp": linked}
 
 
 def _load(db, etype: str, rid: int) -> dict:
+    """The record as its own module loads it (salon owners / buyers carry their listing / requirement too)."""
+    if etype == "opportunity":
+        kind = db.scalar("SELECT kind FROM opportunities WHERE id = ?", (rid,))
+        from . import buyers as B
+        from . import sellers as S
+        row = (B if kind == "buyer" else S).load(db, rid) if kind else None
+        if not row:
+            raise ValidationError({"record": "That record was not found."})
+        return row
     table = {"opportunity": "opportunities", "academy_lead": "academy_leads", "staff_candidate": "staff_candidates",
              "inquiry": "inquiries"}.get(etype)
     row = db.one(f"SELECT * FROM {table} WHERE id = ?", (rid,)) if table else None
@@ -173,6 +189,25 @@ def log_call(db, actor, conv: dict, etype: str, rid: int, f) -> list:
                                             "follow_up_title": nxt or "Call back"})
         return []
     raise ValidationError({"record": "Calls for this record are logged on its own page."})
+
+
+def mark_lost(db, actor, conv: dict, etype: str, rid: int, reason: str) -> None:
+    """Bucket "Lost" from the chat: closes the record through its own module (reason required)."""
+    if not belongs(db, conv, etype, rid):
+        raise ValidationError({"record": "That record isn't this person's."})
+    reason = (reason or "").strip()[:300]
+    if not reason:
+        raise ValidationError({"reason": "Write why it is lost."})
+    row = _load(db, etype, rid)
+    if etype == "opportunity":
+        from . import buyers as B
+        from . import sellers as S
+        (B if row["kind"] == "buyer" else S).change_stage(db, actor, row, "closed_lost", reason)
+    elif etype == "inquiry":
+        from . import inquiries as Q
+        Q.log(db, actor, Q.load(db, rid), {"note": reason, "status": "not_interested"})
+    else:
+        raise ValidationError({"record": "For this record, log the call with the outcome on its own page."})
 
 
 def set_temp(db, actor, conv: dict, etype: str, rid: int, temp: str) -> None:

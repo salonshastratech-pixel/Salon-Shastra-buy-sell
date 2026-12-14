@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Leads overview{% endblock %}
+{% block content %}
+<div class="ph"><div><h1>Leads overview</h1><p class="small muted">Every kind of lead on one ladder. Worked out from each record's own stage and hot / warm mark — the detailed stages are unchanged.</p></div></div>
+<div class="card"><div class="table-wrap"><table class="bucket-grid">
+  <thead><tr><th></th>{% for k, label, what in BUCKETS %}<th title="{{ what }}"><span class="bk bk-{{ k }} on">{{ label }}</span></th>{% endfor %}<th>Total</th></tr></thead>
+  <tbody>{% for g in grid %}<tr><th scope="row">{{ g.label }}</th>
+    {% for k, label, what in BUCKETS %}<td class="num">{% if g.counts.get(k) %}<a href="{{ url_for('leads.overview', type=g.type, bucket=k) }}" class="{{ 'on' if typ == g.type and bucket == k }}">{{ g.counts[k] }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>{% endfor %}
+    <td class="num"><strong>{{ g.total }}</strong></td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="small muted">New = not talked to yet · Warm = in conversation · Hot = marked hot or close to a decision · Converted = won / enrolled / placed / sorted · Lost = not interested, not a fit or closed.</p></div>
+
+{% if typ %}<div class="card"><div class="card-h"><h2>{{ TYPE_LABEL[typ] }} · {{ (BUCKETS|selectattr(0, 'equalto', bucket)|first)[1] }}</h2><span class="badge">{{ rows|length }}{{ '+' if rows|length == 200 }}</span></div>
+  <ul class="tasks">{% for r in rows %}<li class="task"><div><div class="t small"><a href="{{ r.url }}">{{ r.full_name }}</a> <span class="muted">{{ r.ref_code or '' }}</span></div><div class="meta">{{ (r.stage or '')|replace('_', ' ') }}{% if r.temp %} · {{ r.temp }}{% endif %} · updated {{ r.updated_at|rel if r.updated_at else '' }}</div></div></li>{% else %}<li class="empty">Nobody here.</li>{% endfor %}</ul></div>{% endif %}
+
+<div class="card"><h2>Tags</h2>
+  {% if tags %}<div class="lc-tagrow">{% for t in tags %}<a class="tagpill tc{{ t.id % 8 }}" href="{{ url_for('leads.tag', tag_id=t.id) }}">#{{ t.name }} · {{ t.n }}</a>{% endfor %}</div>
+  {% else %}<p class="small muted">No tags yet. Add one from the lead card beside any chat (Inbox).</p>{% endif %}</div>
+{% endblock %}

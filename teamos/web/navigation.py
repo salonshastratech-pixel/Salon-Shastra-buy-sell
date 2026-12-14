@@ -61,6 +61,7 @@ MODULES = [
         ("+ New candidate", "staff.new", {}, "crm.create"),
     ]},
     {"key": "others", "label": "Others", "icon": "inbox", "pages": [
+        ("Overview (all leads)", "leads.overview", {}, "feature:lead_buckets_tags"),
         ("New leads to sort", "others.index", {"kind": "lead"}, "crm.view"),
         ("Salon requests (WhatsApp)", "others.requests_list", {}, "crm.view"),
         ("Old inquiries", "others.index", {}, "crm.view"),
@@ -113,7 +114,7 @@ ENDPOINT_MODULE = {
     "main.team_board": "team", "team.": "team", "improve.hand_over": "team",
     "sellers.": "owners", "pilot.": "owners", "workflow.progress_preview": "owners",
     "buyers.": "buyers", "investor.": "buyers",
-    "matches.": "deals", "deals.": "deals", "others.": "others", "academy.": "academy", "staff.": "staff",
+    "matches.": "deals", "deals.": "deals", "others.": "others", "leads.": "others", "academy.": "academy", "staff.": "staff",
     "work.mine": "today", "work.status": "today", "work.team": "team",
     "inbox.": "talk", "forms.": "talk", "whatsapp.": "talk", "wa_flows.": "talk", "wa_media.": "talk",
     "admin.whatsapp": "talk", "admin.templates": "talk",
@@ -123,7 +124,7 @@ ENDPOINT_MODULE = {
 }
 # detail pages: where "up" goes when there is no earlier page to return to
 PARENT = {
-    "others.detail": "others.index", "others.new": "others.index", "others.request_detail": "others.requests_list",
+    "leads.tag": "leads.overview", "others.detail": "others.index", "others.new": "others.index", "others.request_detail": "others.requests_list",
     "academy.lead": "academy.leads", "academy.new": "academy.leads", "academy.batch": "academy.courses",
     "wa_flows.edit": "wa_flows.index", "wa_flows.smart": "wa_flows.index", "wa_flows.media": "wa_flows.index",
     "staff.candidate": "staff.candidates", "staff.new": "staff.candidates", "staff.opening": "staff.openings",
@@ -250,6 +251,9 @@ def module_for(endpoint: str) -> str | None:
 
 
 def _allowed(db, user, cap) -> bool:
+    if cap and cap.startswith("feature:"):          # a page that exists only while its switch is on
+        from ..domain import features as FT
+        return FT.is_on(db, cap[8:]) and user_can(db, user, "crm.view")
     return cap is None or user_can(db, user, cap)
 
 

@@ -1,6 +1,10 @@
 /* New inbox (switch inbox_workspace_v2): Reply / Team note tabs and the live 24-hour countdown.
    When the free-reply window closes, the free-text box is locked and the approved-template form opens. */
 (function () {
+  document.querySelectorAll("select.autosubmit").forEach(function (sel) {   // tag filter: no "Show" click needed
+    var b = sel.form && sel.form.querySelector(".js-hide"); if (b) b.hidden = true;
+    sel.addEventListener("change", function () { sel.form.submit(); });
+  });
   var tabs = document.querySelectorAll(".compose-tabs .ctab");
   var reply = document.getElementById("reply-pane"), noteForm = document.getElementById("note-form");
   tabs.forEach(function (b) {

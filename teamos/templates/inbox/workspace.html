@@ -12,7 +12,7 @@
   <ul class="tasks">{% for m in uncertain %}<li class="task"><div><div class="t small"><a href="{{ url_for('inbox.index', q='open', c=m.conversation_id) }}">{{ m.contact_name or m.phone }}</a></div><div class="meta">{{ m.body[:90] }} · {{ m.created_at|rel }}</div></div></li>{% endfor %}</ul></div>{% endif %}
 
 <div class="chat-panel ws {{ 'has-chat' if conv }}" id="chat-panel"
-     data-list-url="{{ url_for('inbox.chat_list', q=q, c=conv.id if conv else None) }}"
+     data-list-url="{{ url_for('inbox.chat_list', q=q, c=conv.id if conv else None, tag=tag) }}"
      {% if conv %}data-poll-url="{{ url_for('inbox.poll', conv_id=conv.id) }}" data-last="{{ last_mid }}"
      data-last-day="{{ msgs[-1].created_at|ist('%a %d %b %Y') if msgs else '' }}"{% endif %}>
 
@@ -20,7 +20,9 @@
     {% set SHORT = {'open': 'All', 'mine': 'Mine', 'unassigned': 'Unassigned', 'unread': 'Unread', 'waiting': 'Waiting', 'due': 'Due today', 'closed': 'Resolved'} %}
     <div class="chat-search-wrap"><input class="chat-search" id="chat-search" type="search" placeholder="Search name or number" aria-label="Search chats"></div>
     <nav class="chat-queues" aria-label="Which chats">{% for k, (label, _c) in QUEUES.items() %}
-      <a class="qchip {{ 'on' if k == q }}" href="{{ url_for('inbox.index', q=k, c=conv.id if conv else None) }}" title="{{ label }}">{{ SHORT.get(k, label) }}{% if counts[k] %}<b class="{{ 'hot' if k in ('unread','waiting','due','mine') }}">{{ counts[k] }}</b>{% endif %}</a>{% endfor %}</nav>
+      <a class="qchip {{ 'on' if k == q }}" href="{{ url_for('inbox.index', q=k, c=conv.id if conv else None, tag=tag) }}" title="{{ label }}">{{ SHORT.get(k, label) }}{% if counts[k] %}<b class="{{ 'hot' if k in ('unread','waiting','due','mine') }}">{{ counts[k] }}</b>{% endif %}</a>{% endfor %}</nav>
+    {% if tag_list %}<form method="get" action="{{ url_for('inbox.index') }}" class="chat-tagfilter"><input type="hidden" name="q" value="{{ q }}">
+      <select name="tag" class="autosubmit" aria-label="Only people with this tag"><option value="">Any tag</option>{% for t in tag_list %}<option value="{{ t.id }}" {{ 'selected' if t.id == tag }}>#{{ t.name }}</option>{% endfor %}</select><button class="btn sm js-hide">Show</button></form>{% endif %}
     <ul class="chat-list conv-list" id="chat-list">{% include "inbox/_list.html" %}</ul>
   </aside>
 

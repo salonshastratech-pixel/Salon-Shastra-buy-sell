@@ -18,6 +18,10 @@ FEATURES = {
     "nav_six_pillars": ("New menu: 6 groups instead of 11",
                         "Inbox · Leads · Deals · Broadcasts · Automations · Reports & settings. Every page is still "
                         "there, only grouped differently. Old links keep working."),
+    "lead_buckets_tags": ("Simple buckets and tags on every lead",
+                          "One ladder for all lead types — New → Warm → Hot → Converted / Lost (worked out from the "
+                          "existing stages) — plus tags you add in one tap from the chat. Leads → Overview shows "
+                          "the counts; the inbox can filter chats by tag."),
 }
 
 

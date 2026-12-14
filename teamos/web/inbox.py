@@ -59,6 +59,15 @@ def _due_cond() -> str:
             " AND s.next_follow_up_at <= '" + eod + "'))")
 
 
+def _tag_arg(db) -> int | None:
+    """?tag=<id> — only chats of people with that tag (new inbox + tags switch)."""
+    tag = request.args.get("tag", type=int)
+    if not tag or not _v2(db):
+        return None
+    from ..domain import features as FT
+    return tag if FT.is_on(db, "lead_buckets_tags") else None
+
+
 def _queues(db) -> dict:
     if not _v2(db):
         return QUEUES
@@ -80,6 +89,10 @@ def _list_rows(db, q):
     """The chats, newest first — but anyone waiting 15+ minutes for an answer goes to the top, longest wait first."""
     from ..domain import chat_care as CC
     cond = _queues(db)[q][1]
+    tag = _tag_arg(db)
+    if tag:
+        from ..domain import tags as TG
+        cond = f"({cond}) AND " + TG.chat_phones_sql(tag)
     params = [g.user["id"]] if "?" in cond else []
     rows = [CC.decorate(r) for r in db.all(CONV_SELECT + f"WHERE {cond} ORDER BY v.unread DESC, v.last_message_at "
                                                          "DESC LIMIT 200", params)]
@@ -200,11 +213,19 @@ def _panel(conv_id: int | None):
         from ..domain import inbox_card as IC
         extra = {}
         if ctx.get("conv"):
-            extra = {"card": IC.card(db, ctx["conv"]), "TEMPS": IC.TEMPS, "now_iso": now_iso(),
+            from ..domain import buckets as BK
+            from ..domain import tags as TG
+            from ..domain import features as FT
+            extra = {"card": IC.card(db, ctx["conv"]), "TEMPS": IC.TEMPS, "now_iso": now_iso(), "BUCKETS": BK.BUCKETS,
+                     "all_tags": TG.all_tags(db) if FT.is_on(db, "lead_buckets_tags") else [],
                      "last_mid": ctx["msgs"][-1]["id"] if ctx["msgs"] else 0,
                      "window_ends": _window_ends(ctx["conv"])}
             ctx["msgs"] = _with_events(db, ctx["conv"], ctx["msgs"])
+        from ..domain import features as FT
+        tag_list = (db.all("SELECT id, name FROM tags ORDER BY lower(name)") if FT.is_on(db, "lead_buckets_tags")
+                    else [])
         return render_template("inbox/workspace.html", rows=_list_rows(db, q), q=q, counts=counts, QUEUES=queues,
+                               tag=_tag_arg(db), tag_list=tag_list,
                                uncertain=uncertain, team_numbers=team_numbers, STATUS=I.STATUS_LABELS,
                                wa=messaging.whatsapp_status(current_app.config), **ctx, **extra)
     return render_template("inbox/index.html", rows=_list_rows(db, q), q=q, counts=counts, QUEUES=QUEUES,
@@ -377,6 +398,22 @@ def card_action(conv_id):
         elif f.get("do") == "temp":
             IC.set_temp(db, g.user, conv, etype, rid, f.get("temp") or "")
             flash("Saved.", "ok")
+        elif f.get("do") in ("tag_add", "tag_remove", "lost"):
+            from ..domain import features as FT
+            from ..domain import tags as TG
+            if not FT.is_on(db, "lead_buckets_tags"):
+                abort(404)
+            if not IC.belongs(db, conv, etype, rid):
+                raise ValidationError({"record": "That record isn't this person's."})
+            if f.get("do") == "tag_add":
+                t = TG.add(db, g.user, etype, rid, f.get("tag") or "")
+                flash(f"Tagged: {t['name']}.", "ok")
+            elif f.get("do") == "tag_remove":
+                TG.remove(db, g.user, etype, rid, f.get("tag_id", type=int) or 0)
+                flash("Tag removed.", "ok")
+            else:
+                IC.mark_lost(db, g.user, conv, etype, rid, f.get("reason") or "")
+                flash("Marked lost.", "ok")
         else:
             abort(400)
     except PermissionDenied:

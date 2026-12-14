@@ -1886,3 +1886,20 @@ html[data-theme="dark"] .chat-scroll .bubble.sys.event { background: #202c33; co
 @media (max-width: 900px) { .chat-panel.ws .show-sm { display: inline-flex; } }
 /* 6-group menu: the pages of the area you're in, after the area tabs */
 .subnav a.minor { font-size: 12.5px; opacity: .8; }
+
+/* ── Phase 2 (switch lead_buckets_tags): New → Warm → Hot → Converted / Lost, and tags ── */
+.bucket-ladder { display: flex; flex-wrap: wrap; gap: 4px; }
+.bk { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 12px; color: var(--muted); }
+button.bk { cursor: pointer; } button.bk:hover { border-color: var(--brand); color: inherit; }
+.bk.on { color: #fff; font-weight: 600; border-color: transparent; }
+.bk-new.on { background: #64748b; } .bk-warm.on { background: #d97706; } .bk-hot.on { background: #dc2626; }
+.bk-converted.on { background: #16a34a; } .bk-lost.on { background: #6b7280; }
+.lc-tagrow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tagpill { border: 0; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 12px; color: #fff; cursor: pointer; background: #475569; }
+.tc0 { background: #c2410c; } .tc1 { background: #0f766e; } .tc2 { background: #7c3aed; } .tc3 { background: #b45309; }
+.tc4 { background: #1d4ed8; } .tc5 { background: #be185d; } .tc6 { background: #15803d; } .tc7 { background: #475569; }
+.lc-tagadd input { width: 110px; padding: 3px 8px; border-radius: 999px; font-size: 12.5px; }
+.bucket-grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bucket-grid a { text-decoration: none; }
+.chat-tagfilter { display: flex; gap: 6px; padding: 0 10px 8px; }
+.chat-tagfilter select { flex: 1; padding: 5px 8px; border-radius: 8px; }

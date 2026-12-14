@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}#{{ tag.name }} · Leads{% endblock %}
+{% block content %}
+<div class="ph"><div><h1><span class="tagpill tc{{ tag.id % 8 }}">#{{ tag.name }}</span></h1><p class="small muted">Everyone with this tag, in any module. <a href="{{ url_for('inbox.index', q='open', tag=tag.id) }}">Their chats →</a></p></div></div>
+<div class="card"><ul class="tasks">{% for r in rows %}<li class="task"><div><div class="t small"><a href="{{ r.url }}">{{ r.full_name }}</a> <span class="muted">{{ r.ref_code or '' }}</span></div>
+  <div class="meta">{{ r.type_label }} · {% if r.bucket %}<span class="bk bk-{{ r.bucket }} on">{{ LABEL[r.bucket] }}</span>{% endif %} {{ (r.stage or '')|replace('_', ' ') }}</div></div></li>{% else %}<li class="empty">Nobody has this tag now.</li>{% endfor %}</ul></div>
+{% endblock %}

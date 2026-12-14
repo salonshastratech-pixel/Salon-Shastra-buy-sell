@@ -29,7 +29,22 @@
   </form>
   {% endif %}
 
-  {% if r.can_temp %}
+  {% if r.bucket is defined %}
+  {% set hid %}<input type="hidden" name="etype" value="{{ r.etype }}"><input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="q" value="{{ q }}">{% endset %}
+  <div class="lc-box">
+    <div class="bucket-ladder" aria-label="Where this lead is">{% for k, label, what in BUCKETS %}
+      {% if r.open and k in ('warm', 'hot') and r.bucket != k %}<form method="post" action="{{ url_for('inbox.card_action', conv_id=conv.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="do" value="temp"><input type="hidden" name="temp" value="{{ k }}">{{ hid }}<button class="bk bk-{{ k }}" title="Mark {{ label|lower }} — {{ what }}">{{ label }}</button></form>
+      {% else %}<span class="bk bk-{{ k }} {{ 'on' if r.bucket == k }}" title="{{ what }}"{{ ' aria-current=true' if r.bucket == k }}>{{ label }}</span>{% endif %}
+    {% endfor %}</div>
+    {% if r.can_lose %}<details class="small"><summary>Mark lost…</summary>
+      <form method="post" action="{{ url_for('inbox.card_action', conv_id=conv.id) }}">{{ csrf() }}<input type="hidden" name="do" value="lost">{{ hid }}
+        <input name="reason" maxlength="300" required placeholder="Why? e.g. bought elsewhere"> <button class="btn sm danger">Mark lost</button></form></details>{% endif %}
+    <div class="lc-tagrow">{% for t in r.tags %}<form method="post" action="{{ url_for('inbox.card_action', conv_id=conv.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="do" value="tag_remove"><input type="hidden" name="tag_id" value="{{ t.id }}">{{ hid }}<button class="tagpill tc{{ t.id % 8 }}" title="Remove this tag">#{{ t.name }} ×</button></form>{% endfor %}
+      <form method="post" action="{{ url_for('inbox.card_action', conv_id=conv.id) }}" class="inline lc-tagadd">{{ csrf() }}<input type="hidden" name="do" value="tag_add">{{ hid }}
+        <input name="tag" list="all-tags" maxlength="40" placeholder="+ tag" aria-label="Add a tag" required></form></div>
+    <datalist id="all-tags">{% for t in all_tags %}<option value="{{ t.name }}">{% endfor %}</datalist>
+  </div>
+  {% elif r.can_temp %}
   <form method="post" action="{{ url_for('inbox.card_action', conv_id=conv.id) }}" class="lc-temp">{{ csrf() }}
     <input type="hidden" name="do" value="temp"><input type="hidden" name="etype" value="{{ r.etype }}"><input type="hidden" name="rid" value="{{ r.id }}"><input type="hidden" name="q" value="{{ q }}">
     {% for k, label in TEMPS %}<button class="chip-btn {{ 'on' if r.temp == k }}" name="temp" value="{{ k }}" {{ 'aria-pressed=true' if r.temp == k }}>{{ label }}</button>{% endfor %}
