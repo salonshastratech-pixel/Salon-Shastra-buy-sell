@@ -19,12 +19,15 @@ SKIP = {"schema_migrations"}
 
 def table_order() -> list[str]:
     """Tables in the order the migrations create them — every table is created after the tables it links to."""
-    out = []
+    out, gone = [], set()
     for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
-        for m in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", path.read_text(encoding="utf-8"), re.I):
+        sql = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", sql, re.I):
             if m.group(1) not in out and m.group(1) not in SKIP:
                 out.append(m.group(1))
-    return out
+        # a table rebuilt under a temporary name (SQLite) and renamed back is not a table of its own
+        gone |= {m.group(1) for m in re.finditer(r"ALTER TABLE (\w+) RENAME TO", sql, re.I)}
+    return [t for t in out if t not in gone]
 
 
 def _columns(db: Database, table: str) -> list[str]:
