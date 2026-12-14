@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Groups{% endblock %}
+{% block body_class %}simple{% endblock %}
+{% block content %}
+<div class="sm-top"><h1>Groups <small class="muted">గ్రూపులు</small></h1></div>
+<p class="small muted">A group is a tag you give leads — e.g. “Seminar 14 Dec”, “Kukatpally”, “Needs loan”. Add one from any lead's page.</p>
+<ul class="sm-list">{% for t in tags %}<li class="sm-row"><a class="sm-main" href="{{ url_for('simple.index', view='all', tag=t.id, who='all') }}"><span class="sm-name"><span class="tagpill tc{{ t.id % 8 }}">#{{ t.name }}</span></span><span class="sm-sub muted">{{ t.n }} lead{{ 's' if t.n != 1 }}</span></a></li>
+{% else %}<li class="sm-empty">No groups yet.</li>{% endfor %}</ul>
+{% endblock %}

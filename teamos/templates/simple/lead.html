@@ -1,0 +1,91 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}{{ ld.name }}{% endblock %}
+{% block body_class %}simple{% endblock %}
+{% block content %}
+{% set act = url_for('simple.act', typ=ld.type, rid=ld.id) %}
+<a class="sm-backlink" href="{{ url_for('simple.index') }}">‹ My leads</a>
+
+<section class="sm-head st-{{ ld.status }}">
+  <div class="sm-who">
+    <h1>{{ ld.name }}</h1>
+    <div class="sm-sub"><span class="sm-type">{{ ld.type_icon }} {{ ld.type_label }}</span>
+      <span class="sm-st st-{{ ld.status }}">{{ SM.STATUS[ld.status].icon }} {{ SM.STATUS[ld.status].label }} <small>{{ SM.STATUS[ld.status].te }}</small></span>
+      {% if ld.ref_code %}<span class="muted small">{{ ld.ref_code }}</span>{% endif %}</div>
+    <div class="small muted">👤 {{ ld.owner or 'Nobody yet' }}{% if ld.next_at and ld.status in ('new', 'warm', 'hot') %} · <span class="{{ 'bad-text' if ld.overdue }}">📅 Next call {{ ld.next_at|ist('%a %d %b, %I:%M %p') }}</span>{% endif %}</div>
+  </div>
+  <div class="sm-big">
+    {% if ld.digits %}<a class="sm-bigbtn call" href="tel:+{{ ld.digits }}" id="call-btn">📞<span>Call<small>కాల్</small></span></a>
+    <a class="sm-bigbtn wa" href="{{ url_for('inbox.thread', conv_id=conv.id) if conv else 'https://wa.me/' ~ ld.digits }}" {{ '' if conv else 'target=_blank rel=noopener' }}>💬<span>WhatsApp<small>వాట్సాప్</small></span></a>
+    <form method="post" action="{{ act }}" class="inline">{{ csrf() }}<input type="hidden" name="a" value="form"><button class="sm-bigbtn form">📋<span>Send form<small>ఫారం పంపండి</small></span></button></form>
+    {% else %}<p class="small muted">No mobile number saved.</p>{% endif %}
+  </div>
+</section>
+
+{% if can_sort %}
+<form method="post" action="{{ act }}" class="card sm-sort">{{ csrf() }}<input type="hidden" name="a" value="sort">
+  <h2>Who are they? <small class="muted">వీళ్ళు ఎవరు?</small></h2>
+  <p class="small muted">After talking, tap one. They move there with everything known so far.</p>
+  <div class="sm-choices"><button class="sm-choice" name="to" value="seller">🏪 Salon owner</button><button class="sm-choice" name="to" value="buyer">💼 Buyer / investor</button>
+    <button class="sm-choice" name="to" value="academy">🎓 Academy student</button><button class="sm-choice" name="to" value="job">🧑‍🔧 Job seeker</button></div>
+  <input name="note" placeholder="What you learned (optional)" maxlength="500">
+</form>
+{% endif %}
+
+<form method="post" action="{{ act }}" class="card sm-call" id="after-call">{{ csrf() }}<input type="hidden" name="a" value="call">
+  <h2>What happened on the call? <small class="muted">కాల్‌లో ఏమైంది?</small></h2>
+  <div class="sm-choices" role="radiogroup" aria-label="What happened">
+    {% for k, label, te, ic in SM.OUTCOMES %}<label class="sm-choice radio"><input type="radio" name="outcome" value="{{ k }}" required><span>{{ ic }} {{ label }}<small>{{ te }}</small></span></label>{% endfor %}
+  </div>
+  <div class="field"><label for="call-note">Note <small class="muted">నోట్</small></label><textarea id="call-note" name="note" rows="2" maxlength="3000" placeholder="What did they say? e.g. Wants Saturday seminar, will pay tonight"></textarea></div>
+  <div class="field"><span class="lbl">Call again <small class="muted">మళ్ళీ ఎప్పుడు కాల్</small></span>
+    <div class="sm-choices">{% for k, label, te in SM.WHEN %}<label class="sm-choice radio sm-when"><input type="radio" name="when" value="{{ k }}"><span>{{ label }}<small>{{ te }}</small></span></label>{% endfor %}
+      <label class="sm-choice radio sm-when"><input type="radio" name="when" value="pick"><span>📅 Pick a day</span></label></div>
+    <input type="datetime-local" name="when_at" class="sm-when-at" aria-label="Pick the day and time">
+    <p class="small muted">No answer / Busy: if you don't pick, we try again automatically in 3 hours.</p></div>
+  {% if ask_consent %}<label class="check sm-hot"><input type="checkbox" name="contact_ok" value="1"> 👍 They said OK to WhatsApp messages <small class="muted">వాట్సాప్‌కి ఒప్పుకున్నారు</small></label>{% endif %}
+  <label class="check sm-hot"><input type="checkbox" name="interested" value="1"> 🔥 They are interested <small class="muted">ఆసక్తి ఉంది</small></label>
+  <div class="sm-save"><button class="btn primary big">✔ Save</button><button class="btn big" name="go_next" value="1">✔ Save & next lead</button></div>
+</form>
+
+<div class="sm-cols">
+<div>
+  <div class="card"><h2>Status <small class="muted">స్థితి</small></h2>
+    <div class="sm-ladder">{% for k, label, te, ic in SM.STATUSES %}<span class="sm-step st-{{ k }} {{ 'on' if ld.status == k }}">{{ ic }} {{ label }}</span>{% endfor %}</div>
+    {% if ld.status in ('new', 'warm', 'hot') %}
+    <div class="sm-choices">
+      {% for k in ('warm', 'hot') %}{% if ld.status != k %}<form method="post" action="{{ act }}" class="inline">{{ csrf() }}<input type="hidden" name="a" value="status"><input type="hidden" name="status" value="{{ k }}"><button class="sm-choice">{{ SM.STATUS[k].icon }} {{ SM.STATUS[k].label }}<small>{{ SM.STATUS[k].te }}</small></button></form>{% endif %}{% endfor %}
+    </div>
+    <details class="sm-lost"><summary>❌ Not interested <small class="muted">ఆసక్తి లేదు</small></summary>
+      <form method="post" action="{{ act }}">{{ csrf() }}<input type="hidden" name="a" value="status"><input type="hidden" name="status" value="lost">
+        <div class="sm-choices">{% for r in SM.LOST_REASONS %}<button class="sm-choice" name="reason" value="{{ r }}">{{ r }}</button>{% endfor %}</div></form></details>
+    {% endif %}
+  </div>
+
+  <div class="card"><h2>Groups <small class="muted">గ్రూపులు</small></h2>
+    <div class="lc-tagrow">{% for t in tags %}<form method="post" action="{{ act }}" class="inline">{{ csrf() }}<input type="hidden" name="a" value="tag_remove"><input type="hidden" name="tag_id" value="{{ t.id }}"><button class="tagpill tc{{ t.id % 8 }}" title="Remove from this group">#{{ t.name }} ×</button></form>{% else %}<span class="small muted">Not in any group yet.</span>{% endfor %}</div>
+    <form method="post" action="{{ act }}" class="sm-tagadd">{{ csrf() }}<input type="hidden" name="a" value="tag_add">
+      <input name="tag" list="all-tags" maxlength="40" placeholder="e.g. Seminar 14 Dec, Kukatpally" aria-label="Group name" required><button class="btn">+ Add</button></form>
+    <datalist id="all-tags">{% for t in all_tags %}<option value="{{ t.name }}">{% endfor %}</datalist>
+    {% if all_tags %}<div class="lc-tagrow sm-quicktags">{% for t in all_tags[:8] if t.name not in tags|map(attribute='name')|list %}<form method="post" action="{{ act }}" class="inline">{{ csrf() }}<input type="hidden" name="a" value="tag_add"><input type="hidden" name="tag" value="{{ t.name }}"><button class="chip-btn">+ #{{ t.name }}</button></form>{% endfor %}</div>{% endif %}
+  </div>
+
+  <form method="post" action="{{ act }}" class="card">{{ csrf() }}<input type="hidden" name="a" value="note">
+    <h2>Add a note <small class="muted">నోట్ రాయండి</small></h2>
+    <div class="field"><textarea name="note" rows="2" maxlength="3000" placeholder="Anything the team should know" required></textarea></div>
+    <button class="btn">Save note</button></form>
+</div>
+<div>
+  <div class="card"><h2>About them</h2>
+    <dl class="sm-facts">{% for k, v in facts %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+    {% if tasks %}<div class="small"><strong>Next steps</strong>{% for t in tasks %}<div>📌 {{ t.title }}{% if t.due_at %} — {{ t.due_at|ist('%a %d %b, %I:%M %p') }}{% endif %}</div>{% endfor %}</div>{% endif %}
+    {% if can_assign %}<form method="post" action="{{ act }}" class="sm-owner">{{ csrf() }}<input type="hidden" name="a" value="owner">
+      <label class="small" for="owner-sel">Who calls them</label><select id="owner-sel" name="owner_id" required>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == ld.owner_id }}>{{ u.full_name }}</option>{% endfor %}</select><button class="btn sm">Save</button></form>{% endif %}
+    <p><a class="small" href="{{ ld.full_url }}">Full details →</a></p>
+  </div>
+  <div class="card"><h2>History</h2>
+    <ul class="sm-history">{% for h in history %}<li class="h-{{ h.kind }}"><span class="h-ic">{{ h.icon }}</span><div><div class="small muted">{{ h.at|ist('%d %b, %I:%M %p') }}{% if h.who %} · {{ h.who }}{% endif %}</div><div class="h-t">{{ h.text }}</div></div></li>{% else %}<li class="small muted">Nothing yet.</li>{% endfor %}</ul>
+  </div>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='simple.js') }}" defer></script>{% endblock %}

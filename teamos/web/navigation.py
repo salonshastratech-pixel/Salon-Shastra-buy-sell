@@ -310,6 +310,17 @@ def context(db) -> dict:
         menu.append({"key": m["key"], "label": m["label"], "icon": m["icon"], "href": href, "on": m["key"] == key})
     if FT.is_on(db, "nav_six_pillars"):
         menu = menu6
+    simple = FT.is_on(db, "simple_mode") and user_can(db, user, "crm.view")
+    if simple:                       # 4 things a telecaller does, everything else under "More"
+        top = [("My leads", "simple.index", "users", ep in ("simple.index", "simple.lead", "simple.assign_many")),
+               ("Chats", "inbox.index", "chat", ep.startswith("inbox.") and ep not in ("inbox.batches", "inbox.batch")),
+               ("Groups", "simple.groups", "link", ep == "simple.groups"),
+               ("Add lead", "simple.add", "store", ep == "simple.add")]
+        first = [{"key": "s_" + e.split(".")[1], "label": lab, "icon": ic, "href": url_for(e), "on": on}
+                 for lab, e, ic, on in top if e != "simple.add" or user_can(db, user, "crm.create")]
+        hrefs = {x["href"] for x in first}
+        menu = first + [{**m, "more": True, "on": m["on"] and not any(x["on"] for x in first)} for m in menu
+                        if m["href"] not in hrefs]
     links = []
     if ep in ("sellers.detail", "buyers.detail") and user_can(db, user, "crm.view"):
         oid = (request.view_args or {}).get("opp_id")
@@ -318,7 +329,7 @@ def context(db) -> dict:
             links = related(db, opp)
     return {"related_links": links, "nav": {"module": mod, "module_label": mod["label"] if mod else None, "home": home, "sub": sub,
                     "is_home": is_home, "back": back if not (is_home and back == home) else back,
-                    "show_back": not (ep == "main.my_day"), "menu": menu}}
+                    "show_back": not (ep == "main.my_day"), "menu": menu, "simple": simple}}
 
 
 def related(db, opp: dict) -> list[dict]:

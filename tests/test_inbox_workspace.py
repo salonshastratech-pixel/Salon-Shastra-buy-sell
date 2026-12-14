@@ -19,7 +19,7 @@ def _on(login, *names):
         assert r.status_code == 302
 
 
-def test_switches_start_off_and_todays_screens_are_unchanged(app, db, login):
+def test_switched_off_todays_screens_are_unchanged(app, db, login):
     conv = _chat(app, db, login, "919300800001", "I want to sell my salon in Kukatpally")
     s = login("seller@t.test")
     page = s.get(f"/inbox/{conv['id']}").data.decode()
@@ -28,7 +28,7 @@ def test_switches_start_off_and_todays_screens_are_unchanged(app, db, login):
                                                "temp": "hot"}).status_code == 404
     menu = s.get("/sellers/").data.decode()
     assert "Salon Owners" in menu and ">Leads<" not in menu
-    assert db.scalar("SELECT COUNT(*) FROM automation_settings WHERE key LIKE 'feature:%'") == 0
+    assert db.scalar("SELECT COUNT(*) FROM automation_settings WHERE key LIKE 'feature:%' AND enabled = 1") == 0
 
 
 def test_only_an_admin_switches_them(app, db, login):

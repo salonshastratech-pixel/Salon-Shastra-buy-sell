@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}Add a lead{% endblock %}
+{% block body_class %}simple{% endblock %}
+{% block content %}
+<a class="sm-backlink" href="{{ url_for('simple.index') }}">‹ My leads</a>
+<form method="post" class="card sm-addform">{{ csrf() }}
+  <h1>Add a lead <small class="muted">కొత్త లీడ్</small></h1>
+  <div class="field"><label for="n">Name <small class="muted">పేరు</small></label><input id="n" name="name" value="{{ f.name or '' }}" maxlength="120" required autocomplete="off"></div>
+  <div class="field"><label for="p">Mobile <small class="muted">మొబైల్</small></label><input id="p" name="phone" value="{{ f.phone or '' }}" inputmode="tel" maxlength="16" placeholder="10 digits" required autocomplete="off"></div>
+  <div class="field"><span class="lbl">Who are they? <small class="muted">వీళ్ళు ఎవరు?</small></span>
+    <div class="sm-choices">
+      {% for k, label in [('seller', '🏪 Salon owner'), ('buyer', '💼 Buyer / investor'), ('academy', '🎓 Academy student'), ('job', '🧑‍🔧 Job seeker'), ('unsure', '🤷 Not sure yet')] %}
+      <label class="sm-choice radio"><input type="radio" name="who" value="{{ k }}" {{ 'checked' if (f.who or 'unsure') == k }} required><span>{{ label }}</span></label>{% endfor %}
+    </div></div>
+  <div class="field"><label for="nt">Note (optional)</label><textarea id="nt" name="note" rows="2" maxlength="1000">{{ f.note or '' }}</textarea></div>
+  <button class="btn primary big">✔ Add</button>
+  <p class="small muted">It starts as 🆕 New and goes to your list to call.</p>
+</form>
+{% endblock %}

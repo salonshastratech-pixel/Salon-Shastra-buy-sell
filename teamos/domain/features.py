@@ -1,7 +1,8 @@
-"""Feature switches for new screens (PRD v2 — Wylto-style revamp). Every switch starts OFF.
+"""Feature switches for new screens (PRD v2 — Wylto-style revamp).
 
-Stored in the existing automation_settings table under "feature:<name>" (no new table). A missing row means off,
-so a fresh database and the live system keep today's screens until an admin switches the new one on.
+Stored in the existing automation_settings table under "feature:<name>" (no new table). A missing row means the
+default: ON for the simple screens the team works in (DEFAULT_ON, decided 15 Dec 2026 — "keep it simple"), OFF for the
+rest. An admin can switch any of them off (or on) on the Automations page; that writes the row.
 """
 from __future__ import annotations
 
@@ -18,11 +19,18 @@ FEATURES = {
     "nav_six_pillars": ("New menu: 6 groups instead of 11",
                         "Inbox · Leads · Deals · Broadcasts · Automations · Reports & settings. Every page is still "
                         "there, only grouped differently. Old links keep working."),
+    "simple_mode": ("Simple mode for the team (My leads)",
+                    "One list for every lead (owners, buyers, academy, jobs, to sort) with 5 statuses — New, Talking, "
+                    "Interested, Done, Not interested — big Call / WhatsApp / Form buttons, notes, next call date and "
+                    "groups. Menu: My leads · Chats · Groups · Add lead · More (every other page)."),
     "lead_buckets_tags": ("Simple buckets and tags on every lead",
                           "One ladder for all lead types — New → Warm → Hot → Converted / Lost (worked out from the "
                           "existing stages) — plus tags you add in one tap from the chat. Leads → Overview shows "
                           "the counts; the inbox can filter chats by tag."),
 }
+
+
+DEFAULT_ON = {"simple_mode", "lead_buckets_tags", "inbox_workspace_v2"}
 
 
 def _key(name: str) -> str:
@@ -31,7 +39,9 @@ def _key(name: str) -> str:
 
 def is_on(db, name: str) -> bool:
     r = db.one("SELECT enabled FROM automation_settings WHERE key = ?", (_key(name),))
-    return bool(r and r["enabled"])
+    if r is None:
+        return name in DEFAULT_ON
+    return bool(r["enabled"])
 
 
 def all_states(db) -> list[dict]:

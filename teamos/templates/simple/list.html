@@ -1,0 +1,53 @@
+{% extends "base.html" %}{% from "macros.html" import csrf %}
+{% block title %}My leads{% endblock %}
+{% block body_class %}simple{% endblock %}
+{% block content %}
+<div class="sm-top">
+  <h1>{{ 'All leads' if who == 'all' else 'My leads' }}</h1>
+  <a class="btn primary sm-add" href="{{ url_for('simple.add') }}">➕ Add lead</a>
+</div>
+
+<nav class="sm-tabs" aria-label="Which leads">
+  {% set TABS = [('today', '📅', 'To call today', 'ఈ రోజు కాల్స్'), ('new', '🆕', 'New', 'కొత్త'), ('warm', '📞', 'Talking', 'మాట్లాడుతున్నాం'),
+                 ('hot', '🔥', 'Interested', 'ఆసక్తి'), ('converted', '✅', 'Done', 'పూర్తి'), ('lost', '❌', 'Not interested', 'ఆసక్తి లేదు'), ('all', '📋', 'All', 'అన్నీ')] %}
+  {% for k, ic, label, te in TABS %}<a class="sm-tab {{ 'on' if view == k }} st-{{ k }}" href="{{ url_for('simple.index', view=k, type=f.type, tag=f.tag, who=f.who, q=f.q) }}">
+    <span class="sm-tab-ic" aria-hidden="true">{{ ic }}</span><span class="sm-tab-l">{{ label }}<small>{{ te }}</small></span><b>{{ counts.get(k, 0) }}</b></a>{% endfor %}
+</nav>
+
+<form method="get" class="sm-filters" role="search">
+  <input type="hidden" name="view" value="{{ view }}">
+  <input name="q" value="{{ f.q or '' }}" placeholder="🔍 Name or mobile" aria-label="Search name or mobile">
+  <select name="type" class="autosubmit" aria-label="Type"><option value="">All types</option>{% for k, (et, label, ic) in SM.TYPES.items() %}<option value="{{ k }}" {{ 'selected' if f.type == k }}>{{ ic }} {{ label }}</option>{% endfor %}</select>
+  {% if tags %}<select name="tag" class="autosubmit" aria-label="Group"><option value="">All groups</option>{% for t in tags %}<option value="{{ t.id }}" {{ 'selected' if f.tag|string == t.id|string }}>#{{ t.name }}</option>{% endfor %}</select>{% endif %}
+  {% if admin or can_assign %}<select name="who" class="autosubmit" aria-label="Whose leads"><option value="all" {{ 'selected' if who == 'all' }}>Everyone's</option><option value="me" {{ 'selected' if who == 'me' }}>Mine</option>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if who == u.id|string }}>{{ u.full_name }}</option>{% endfor %}</select>{% endif %}
+  <button class="btn">Search</button>
+</form>
+
+{% if can_assign and rows %}<form method="post" action="{{ url_for('simple.assign_many') }}" id="assign-form">{{ csrf() }}<input type="hidden" name="back" value="{{ request.full_path }}">{% endif %}
+<ul class="sm-list">
+{% for r in rows %}
+  <li class="sm-row st-{{ r.status }}{{ ' due' if r.due }}">
+    {% if can_assign %}<label class="sm-pick"><input type="checkbox" name="pick" value="{{ r.type }}:{{ r.id }}" form="assign-form" aria-label="Pick {{ r.name }}"></label>{% endif %}
+    <a class="sm-main" href="{{ r.url }}">
+      <span class="sm-name">{{ r.type_icon }} {{ r.name }}</span>
+      <span class="sm-sub"><span class="sm-st st-{{ r.status }}">{{ SM.STATUS[r.status].icon }} {{ SM.STATUS[r.status].label }}</span>
+        {% if r.next_at and r.status in ('new', 'warm', 'hot') %}<span class="{{ 'bad-text' if r.overdue }}">📅 {{ r.next_at|ist('%a %d %b, %I:%M %p') }}</span>{% endif %}
+        {% if who != 'me' %}<span class="muted">👤 {{ r.owner or 'nobody yet' }}</span>{% endif %}
+        {% if r.what %}<span class="muted">{{ r.what[:40] }}</span>{% endif %}</span>
+    </a>
+    <span class="sm-acts">
+      {% if r.digits %}<a class="sm-btn call" href="tel:+{{ r.digits }}" title="Call {{ r.name }}" aria-label="Call {{ r.name }}">📞</a>
+      <a class="sm-btn wa" href="https://wa.me/{{ r.digits }}" target="_blank" rel="noopener" title="WhatsApp" aria-label="WhatsApp {{ r.name }}">💬</a>{% endif %}
+    </span>
+  </li>
+{% else %}
+  <li class="sm-empty">{% if view == 'today' %}🎉 Nothing to call right now.<br><a href="{{ url_for('simple.index', view='all', who=f.who) }}">See all leads</a>{% else %}No leads here.{% endif %}</li>
+{% endfor %}
+</ul>
+{% if rows|length >= 300 %}<p class="small muted">Showing the first 300 — search or filter to find more.</p>{% endif %}
+{% if can_assign and rows %}
+  <div class="sm-assign" id="assign-bar" hidden><span class="small">Give the ticked leads to</span>
+    <select name="owner_id" aria-label="Team member" required><option value="">choose…</option>{% for u in team %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select>
+    <button class="btn">Assign</button></div></form>{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='workspace.js') }}" defer></script><script src="{{ url_for('static', filename='simple.js') }}" defer></script>{% endblock %}

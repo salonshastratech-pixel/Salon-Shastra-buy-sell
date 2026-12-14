@@ -33,6 +33,10 @@ def _sort(tasks):
 @bp.route("/")
 @login_required
 def my_day():
+    from ..domain import features as _FT
+    if (_FT.is_on(get_db(), "simple_mode") and not request.args.get("view") and request.args.get("full") != "1"
+            and user_can(get_db(), g.user, "crm.view")):
+        return redirect(url_for("simple.index"))          # Simple mode: everyone starts on My leads
     view = request.args.get("view") or request.cookies.get("day_view") or "board"
     if view == "board":
         resp = _my_board()

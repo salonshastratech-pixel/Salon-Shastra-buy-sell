@@ -17,12 +17,14 @@
 {%- endmacro %}
 <div class="shell">
   <aside class="side" id="side-nav">
-    <a class="wordmark" href="{{ url_for('main.my_day') }}"><img src="{{ brand_logo }}" alt="Salon Shastra"><small>TeamOS</small></a>
+    <a class="wordmark" href="{{ url_for('simple.index') if nav and nav.simple else url_for('main.my_day') }}"><img src="{{ brand_logo }}" alt="Salon Shastra"><small>TeamOS</small></a>
     {% set nc = nav_counts or {} %}
     <nav class="nav" aria-label="Main">
       {% for m in (nav.menu if nav else []) %}
+      {% if m.more and loop.previtem is defined and not loop.previtem.more %}<details class="nav-more" {{ 'open' if (nav.menu|selectattr('more')|selectattr('on')|list) }}><summary>⋯ More</summary>{% endif %}
       <a href="{{ m.href }}" class="{{ 'on' if m.on }}">{{ icon(m.icon) }}<span>{{ m.label }}</span>
         {% if m.key == 'today' and nc.tasks %}<b class="count hot">{{ nc.tasks }}</b>{% elif m.key == 'inbox' and ((nc.whatsapp or 0) + (nc.tasks or 0)) %}<b class="count hot">{{ (nc.whatsapp or 0) + (nc.tasks or 0) }}</b>{% elif m.key == 'talk' and (nc.whatsapp or nc.forms) %}<b class="count hot">{{ (nc.whatsapp or 0) + (nc.forms or 0) }}</b>{% endif %}</a>
+      {% if m.more and loop.last %}</details>{% endif %}
       {% endfor %}
     </nav>
     <div class="side-foot small">v{{ app_version }}</div>
@@ -76,7 +78,13 @@
 {% if current_user %}
 {# Phones: the main places one tap away, like an app (hidden on bigger screens) #}
 {% set nc = nav_counts or {} %}{% set _mk = (nav.module.key if nav and nav.module else '') %}
-<nav class="tabbar" aria-label="Quick">
+{% if nav and nav.simple %}<nav class="tabbar" aria-label="Quick">
+  <a href="{{ url_for('simple.index') }}" class="{{ 'on' if request.endpoint in ('simple.index', 'simple.lead') }}">{{ icon('users') }}<span>My leads</span>{% if nc.tasks %}<b class="tb-n">{{ nc.tasks }}</b>{% endif %}</a>
+  <a href="{{ url_for('inbox.index') }}" class="{{ 'on' if (request.endpoint or '').startswith('inbox.') }}">{{ icon('chat') }}<span>Chats</span>{% if nc.whatsapp %}<b class="tb-n">{{ nc.whatsapp }}</b>{% endif %}</a>
+  {% if can('crm.create') %}<a href="{{ url_for('simple.add') }}" class="{{ 'on' if request.endpoint == 'simple.add' }}">{{ icon('store') }}<span>Add lead</span></a>{% endif %}
+  <a href="{{ url_for('simple.groups') }}" class="{{ 'on' if request.endpoint == 'simple.groups' }}">{{ icon('link') }}<span>Groups</span></a>
+  <button type="button" class="menu-toggle tb-more" aria-controls="side-nav" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>More</span></button>
+</nav>{% else %}<nav class="tabbar" aria-label="Quick">
   <a href="{{ url_for('main.my_day') }}" class="{{ 'on' if _mk == 'today' }}">{{ icon('sun') }}<span>Today</span>{% if nc.tasks %}<b class="tb-n">{{ nc.tasks }}</b>{% endif %}</a>
   {% if can('crm.view') %}
   <a href="{{ url_for('inbox.index') }}" class="{{ 'on' if _mk in ('talk', 'inbox') }}">{{ icon('chat') }}<span>Chats</span>{% if nc.whatsapp %}<b class="tb-n">{{ nc.whatsapp }}</b>{% endif %}</a>
@@ -84,7 +92,7 @@
   <a href="{{ url_for('buyers.index') }}" class="{{ 'on' if _mk == 'buyers' }}">{{ icon('briefcase') }}<span>Buyers</span></a>
   {% endif %}
   <button type="button" class="menu-toggle tb-more" aria-controls="side-nav" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>More</span></button>
-</nav>
+</nav>{% endif %}
 {% endif %}
 <script src="{{ url_for('static', filename='app.js') }}"></script>{% block scripts %}{% endblock %}
 </body>
