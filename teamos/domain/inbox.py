@@ -681,8 +681,16 @@ def process_event(db, ev: dict) -> None:
                 raw = str(body.get("from", ""))
                 phone, _e = normalize_indian_mobile(raw if raw.startswith("+") else "+" + raw)
                 with db:
-                    wa_leads.on_inbound(db, phone or ("+" + raw.lstrip("+")), text, body.get("referral"),
-                                        body.get("_profile_name"), at, msg["conversation_id"])
+                    made = wa_leads.on_inbound(db, phone or ("+" + raw.lstrip("+")), text, body.get("referral"),
+                                               body.get("_profile_name"), at, msg["conversation_id"])
+                if not (made or {}).get("inquiry_id"):      # a new "to sort" lead already read this message
+                    try:                # what they say fills the "to sort" lead's fields (Others)
+                        from . import lead_sort
+                        with db:
+                            lead_sort.fill(db, phone or ("+" + raw.lstrip("+")), text, body.get("_profile_name"))
+                    except Exception:  # noqa: BLE001 — never loses the customer's message
+                        import logging
+                        logging.getLogger("teamos.lead_sort").exception("filling the lead failed")
                 try:                    # the automatic reply for this category (menus, buttons, media)
                     from . import wa_flows
                     with db:

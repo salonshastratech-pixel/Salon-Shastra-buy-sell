@@ -467,8 +467,8 @@ def _contact_bits(db, conv: dict) -> tuple[dict | None, dict | None]:
     opp = db.one("SELECT o.*, c.full_name AS contact_name, c.do_not_contact, c.phone_normalized FROM opportunities o "
                  "JOIN contacts c ON c.id = o.contact_id WHERE (c.phone_normalized = ? OR c.alt_phone_normalized = ?) "
                  "AND o.status <> 'closed' ORDER BY o.id DESC LIMIT 1", (conv["phone"], conv["phone"]))
-    inq = None if opp else db.one("SELECT * FROM inquiries WHERE (phone_normalized = ? OR alt_phone = ?) ORDER BY id "
-                                  "DESC LIMIT 1", (conv["phone"], conv["phone"]))
+    inq = None if opp else db.one("SELECT * FROM inquiries WHERE (phone_normalized = ? OR alt_phone = ?) AND kind <> "
+                                  "'lead' ORDER BY id DESC LIMIT 1", (conv["phone"], conv["phone"]))   # "to sort": not a flow
     if not opp and not inq:
         inq = academy_bits(db, conv["phone"]) or staff_bits(db, conv["phone"]) or RQ.bits(db, conv["phone"])
     return opp, inq
@@ -1013,7 +1013,12 @@ def _send_deck(db, conv, opp, profile_name) -> None:
 
 def create_for_category(db, conv, kind: str, profile_name: str | None, from_ad: str | None = None) -> None:
     """The person chose a category in the first message: make the lead / inquiry (once) in the right place."""
+    from . import lead_sort
     from . import wa_leads
+    ld = lead_sort.open_lead(db, conv.get("phone"))
+    if ld:                       # they told us what they want: the team sees it on the lead to sort
+        T.add_activity(db, None, "inquiry", ld["id"], "system", f"Chose “{TOPIC.get(kind, kind)}” on WhatsApp — "
+                       "their record is made there; sort this lead the same way after the call")
     if kind in REQUEST_KINDS:                 # its own request, even for someone we already know
         from . import requests as RQ
         RQ.create_from_whatsapp(db, conv, kind, profile_name, from_ad)

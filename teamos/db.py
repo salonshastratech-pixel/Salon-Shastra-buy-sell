@@ -360,6 +360,10 @@ def migrate(db: Database) -> list[str]:
                     if db.dialect != "postgres":
                         continue  # PostgreSQL-only (e.g. row-level security on Supabase)
                     stmt = stmt[len("/*pg*/"):].strip()
+                elif stmt.startswith("/*sqlite*/"):
+                    if db.dialect != "sqlite":
+                        continue  # SQLite-only (e.g. rebuilding a table to change a CHECK)
+                    stmt = stmt[len("/*sqlite*/"):].strip()
                 db.execute(stmt)
             db.execute(
                 "INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (?, ?, ?)",

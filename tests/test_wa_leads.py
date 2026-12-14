@@ -56,5 +56,6 @@ def test_seller_ads_existing_people_and_ordinary_chats(app, db, login):
     login("admin@t.test").post("/records/wa-chats", {"on": "1"})
     with app.app_context():
         I.ingest_webhook(db, _payload("wamid.7", "919300500005", "hi, interested"))
-    assert db.scalar("SELECT COUNT(*) FROM opportunities") == 3
+    assert db.scalar("SELECT COUNT(*) FROM opportunities") == 2                   # not clear who they are: no guess,
+    assert db.scalar("SELECT kind FROM inquiries WHERE phone_normalized = '+919300500005'") == "lead"   # Others → To sort
     assert "WhatsApp chats" in login("admin@t.test").get("/records/manage").data.decode()

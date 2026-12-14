@@ -21,6 +21,8 @@ from . import tasks as T
 ALL_CHATS_KEY = "wa_new_chats_as_leads"
 SELLER_WORDS = re.compile(r"sell|sale of (my|our) salon|own a salon|my salon|i own|owner|struggling|need staff|"
                           r"hairdresser|stylist", re.I)
+BUYER_WORDS = re.compile(r"invest|\bbuy|purchase|franchise|partnership|own a (running |ready )?salon|"
+                         r"salons? for sale|start (a|my own) salon", re.I)
 
 
 def all_chats_on(db) -> bool:
@@ -50,8 +52,15 @@ def on_inbound(db, phone: str, text: str, referral: dict | None, profile_name: s
     kind = ad_category(db, ref) if ref else None
     if kind in ("academy", "job"):
         return None                       # an academy / job ad: the reply flow makes the inquiry
-    kind = kind or ("seller" if SELLER_WORDS.search(words) else "buyer")
     detail = ("Click-to-WhatsApp ad" + (f": {headline}" if headline else "")) if from_ad else "New WhatsApp chat"
+    if not kind:                  # clear from what they wrote: straight to Salon owners or Buyers
+        kind = "seller" if SELLER_WORDS.search(words) else "buyer" if BUYER_WORDS.search(words) else None
+    if not kind:                  # not clear who they are: Others → To sort; the team sorts it after the call
+        from . import lead_sort
+        iid = lead_sort.make(db, phone, profile_name, detail, at=at)
+        if iid:
+            lead_sort.fill(db, phone, text, profile_name)
+        return {"inquiry_id": iid, "created": bool(iid)} if iid else None
     res = create_from_chat(db, phone, kind, profile_name, conv_id, detail, at)
     if res and res.get("created"):
         T.add_activity(db, None, "opportunity", res["opportunity_id"], "system",

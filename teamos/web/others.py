@@ -78,6 +78,25 @@ def detail(iid):
                            tasks=Q.open_tasks(db, iid), users=_team(db), edit=request.args.get("edit"), links=_links())
 
 
+@bp.route("/<int:iid>/sort", methods=["POST"])
+@require("crm.create")
+def sort(iid):
+    """After the call: this new lead is a salon owner / buyer / job seeker / academy student — made there, with
+    everything known so far; the lead is marked "Sorted" and links to it."""
+    from ..domain import lead_sort as LS
+    db = get_db()
+    inq = Q.load(db, iid)
+    if not inq:
+        abort(404)
+    try:
+        link = LS.sort(db, g.user, inq, request.form.get("to") or "", request.form.get("note") or "")
+    except ValidationError as e:
+        flash(" ".join(str(v) for v in e.errors.values()) if isinstance(e.errors, dict) else str(e.errors), "error")
+        return redirect(url_for("others.detail", iid=iid))
+    flash(f"Sorted as {LS.SORT_TO[request.form.get('to')]} — opened their new record.", "ok")
+    return redirect(link)
+
+
 @bp.route("/<int:iid>/send-form", methods=["POST"])
 @require("crm.log_activity")
 def send_form(iid):
@@ -89,6 +108,8 @@ def send_form(iid):
     db = get_db()
     inq = Q.load(db, iid)
     if not inq:
+        abort(404)
+    if inq["kind"] not in _links():
         abort(404)
     url = _links()[inq["kind"]]
     text = Q.form_message(inq, url, g.user["full_name"].split()[0])

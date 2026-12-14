@@ -893,6 +893,16 @@ def seminar_lead(db, conv: dict, profile_name: str | None, from_ad: str | None =
     if not db.scalar("SELECT COUNT(*) FROM activities WHERE entity_type = ? AND entity_id = ? AND body LIKE "
                      "'Seminar enquiry%'", (ENTITY, lid)):
         T.add_activity(db, None, ENTITY, lid, "system", "Seminar enquiry on WhatsApp — sent the masterclass details")
+    if not existing:              # who they are is not known yet: Others → To sort carries the first call
+        from . import lead_sort
+        from .lead_digest import team_member
+        if not team_member(db, conv["phone"]):
+            iid = lead_sort.make(db, conv["phone"], profile_name, ("Seminar ad: " + from_ad) if from_ad else
+                                 "Seminar enquiry on WhatsApp", owner_id=lead["counsellor_id"], academy_lead_id=lid)
+            if iid:
+                db.update("academy_leads", lid, {"next_follow_up_at": None})
+                ref = db.scalar("SELECT ref_code FROM inquiries WHERE id = ?", (iid,))
+                T.add_activity(db, None, ENTITY, lid, "system", f"First call and sorting: {ref} (Others → To sort)")
     return lid
 
 

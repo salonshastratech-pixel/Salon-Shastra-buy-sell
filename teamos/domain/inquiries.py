@@ -17,8 +17,8 @@ from . import tasks as T
 from .common import normalize_indian_mobile
 from .errors import PermissionDenied, ValidationError
 
-KINDS = {"job": "Job inquiry", "academy": "Academy inquiry"}
-PREFIX = {"job": "JB", "academy": "AC"}
+KINDS = {"job": "Job inquiry", "academy": "Academy inquiry", "lead": "New lead — to sort"}
+PREFIX = {"job": "JB", "academy": "AC", "lead": "LD"}
 
 # -- The questions ---------------------------------------------------------------------------------------------------
 # (key, label, type, options, help) — type: one (pick one) | many (pick any) | text | number
@@ -110,12 +110,45 @@ ACADEMY_QUESTIONS = [
                                                                        "No"], ""),
     ]),
 ]
-QUESTIONS = {"job": JOB_QUESTIONS, "academy": ACADEMY_QUESTIONS}
+# "To sort": a new lead whose type is not known yet (WhatsApp, the seminar). WhatsApp replies fill these; the team
+# calls, then sorts the lead into Salon owners / Buyers / Job / Academy (lead_sort.py).
+LEAD_WHO = ["Salon / parlour owner", "Works in a salon", "Freelance / home beautician", "Student / wants to learn",
+            "Investor / wants to buy a salon", "Looking for a job", "Other"]
+LEAD_WANTS = ["Seminar / workshop", "Course / training", "Sell their salon", "Buy / invest in a salon",
+              "Help growing their salon", "Staff for their salon", "A salon job", "Other"]
+LEAD_ASKED = ["Fee / cost", "Date / timing", "Language", "Recordings", "Kit", "Certificate", "How to pay",
+              "Asked for a call"]
+LEAD_QUESTIONS = [
+    ("Who they are", [
+        ("who", "Who they are", "one", LEAD_WHO, "Ask on the call — WhatsApp only gives a guess."),
+        ("business_name", "Salon / business name", "text", None, ""),
+        ("experience", "Years in the beauty line", "one", ["None", "Less than 1 year", "1–3 years", "3–5 years",
+                                                            "5–10 years", "10+ years"], ""),
+        ("language", "Language they prefer", "one", ["Telugu", "Hindi", "English", "Kannada", "Tamil", "Urdu",
+                                                      "Other"], ""),
+    ]),
+    ("What they want", [
+        ("wants", "What they want", "many", LEAD_WANTS, ""),
+        ("course_interest", "Course / topic they asked about", "text", None, "e.g. Nails, Magic finger, Bridal makeup"),
+        ("asked_about", "They asked about", "many", LEAD_ASKED, ""),
+    ]),
+    ("Seminar", [
+        ("seminar_paid", "Seminar payment", "one", ["Paid — seat booked", "Says paid — check the payment", "Not yet"],
+         ""),
+        ("came_from", "Came from", "text", None, "e.g. Seminar ad, WhatsApp chat"),
+    ]),
+    ("Next step", [
+        ("best_time", "Best time to call", "one", ["Morning", "Afternoon", "Evening", "Any time"], ""),
+    ]),
+]
+QUESTIONS = {"job": JOB_QUESTIONS, "academy": ACADEMY_QUESTIONS, "lead": LEAD_QUESTIONS}
 ALL_Q = {k: {q[0]: q for _s, qs in sections for q in qs} for k, sections in QUESTIONS.items()}
 # what the list shows / filters on
-SUMMARY = {"job": ("roles", "experience", "expected_salary", "join_when"),
+SUMMARY = {"job": ("roles", "experience", "expected_salary", "join_when"), "lead": ("wants", "who", "asked_about",
+                                                                                     "seminar_paid"),
            "academy": ("courses", "level", "fee_approach", "join_when")}
 SUMMARY_LABEL = {"job": ("Role", "Experience", "Expects ₹/month", "Can join"),
+                 "lead": ("Wants", "Who", "Asked about", "Seminar"),
                  "academy": ("Course", "Level", "Fees", "Joins")}
 
 STATUSES = {
@@ -125,6 +158,8 @@ STATUSES = {
     "academy": [("new", "New"), ("contacted", "Contacted"), ("counselled", "Counselled"), ("demo", "Visit / demo set"),
                 ("enrolled", "Enrolled"), ("on_hold", "On hold"), ("not_interested", "Not interested"),
                 ("closed", "Closed")],
+    "lead": [("new", "New — to call"), ("contacted", "Called — not sorted yet"), ("on_hold", "On hold"),
+             ("sorted", "Sorted"), ("not_interested", "Not interested"), ("closed", "Closed")],
 }
 OPEN_STATUSES = ("new", "contacted", "screened", "interview", "counselled", "demo", "on_hold")
 TEMPS = [("hot", "Hot"), ("warm", "Warm"), ("cold", "Cold")]
@@ -235,7 +270,7 @@ def duplicate_of(db, kind: str, phone: str | None, not_id: int | None = None) ->
 def create(db, actor, kind: str, data) -> int:
     _need(db, actor, "crm.create")
     if kind not in KINDS:
-        raise ValidationError({"kind": "Choose job or academy."})
+        raise ValidationError({"kind": "Choose job, academy or new lead."})
     vals = _clean(db, actor, data, kind)
     dup = duplicate_of(db, kind, vals["phone_normalized"])
     if dup and not data.get("allow_duplicate"):
@@ -264,6 +299,9 @@ def _follow_up(db, actor, iid, name, kind, owner_id, data):
 def update(db, actor, inq: dict, data) -> None:
     _need(db, actor, "crm.edit")
     vals = _clean(db, actor, data, inq["kind"])
+    kept = {k: v for k, v in answers_of(inq).items() if k.startswith("_")}     # links kept by the system
+    if kept:
+        vals["answers"] = json.dumps({**json.loads(vals["answers"]), **kept}, ensure_ascii=False)
     with db:
         db.execute("UPDATE inquiries SET " + ", ".join(f"{k} = ?" for k in vals) + ", updated_at = ? WHERE id = ?",
                    (*vals.values(), now_iso(), inq["id"]))
@@ -317,6 +355,7 @@ def load(db, iid: int) -> dict | None:
 FILTERS = {  # extra filters per kind: (arg, answer key, label, options)
     "job": [("role", "roles", "Any role", JOB_ROLES),
             ("exp", "experience", "Any experience", ALL_Q["job"]["experience"][3])],
+    "lead": [("who", "who", "Anyone", LEAD_WHO), ("wants", "wants", "Wants anything", LEAD_WANTS)],
     "academy": [("course", "courses", "Any course", ACADEMY_COURSES),
                 ("fees", "fee_approach", "Any fee approach", ALL_Q["academy"]["fee_approach"][3]),
                 ("joins", "join_when", "Joining any time", ALL_Q["academy"]["join_when"][3])],
@@ -372,7 +411,7 @@ def search(db, args) -> tuple[list[dict], int]:
 
 
 def counts(db) -> dict:
-    out = {"job": 0, "academy": 0}
+    out = {"job": 0, "academy": 0, "lead": 0}
     for r in db.all("SELECT kind, COUNT(*) AS n FROM inquiries WHERE status IN (%s) GROUP BY kind"
                     % ",".join("?" * len(OPEN_STATUSES)), list(OPEN_STATUSES)):
         out[r["kind"]] = r["n"]

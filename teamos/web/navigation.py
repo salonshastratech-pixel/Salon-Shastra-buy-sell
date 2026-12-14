@@ -61,6 +61,7 @@ MODULES = [
         ("+ New candidate", "staff.new", {}, "crm.create"),
     ]},
     {"key": "others", "label": "Others", "icon": "inbox", "pages": [
+        ("New leads to sort", "others.index", {"kind": "lead"}, "crm.view"),
         ("Salon requests (WhatsApp)", "others.requests_list", {}, "crm.view"),
         ("Old inquiries", "others.index", {}, "crm.view"),
     ]},

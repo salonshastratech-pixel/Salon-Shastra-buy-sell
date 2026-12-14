@@ -75,6 +75,7 @@ def schedule_periodic(db) -> None:
     enqueue(db, "webhook_retry", {"reapply_days": 4}, dedupe_key="webhook_reapply:v1")   # once: receipts missed before
     enqueue(db, "wa_templates_check", dedupe_key="wa_templates_check:" + n.strftime("%Y%m%d%H"))  # hourly  # once: new templates go to Meta
     enqueue(db, "batch_resume", dedupe_key="batch_resume:" + ten.strftime("%Y%m%d%H%M"))  # every 10 min
+    enqueue(db, "seminar_sort_backfill", {"since": "2026-12-11T18:30:00Z"}, dedupe_key="seminar_sort_backfill:v1")
 
 
 def run_once(db, limit: int = 20) -> int:
@@ -174,6 +175,13 @@ def seminar_catchup(db, payload) -> str:
     """Once, queued by an admin: the seminar registration + group links to everyone who asked through the ad."""
     from .domain import wa_flows
     return wa_flows.seminar_catchup(db, (payload or {}).get("since") or to_iso(now_utc() - timedelta(hours=24)))
+
+
+@handler("seminar_sort_backfill")
+def seminar_sort_backfill(db, payload) -> str:
+    """Once: seminar enquiries since 12 Dec become "to sort" leads in Others, filled from their WhatsApp chat."""
+    from .domain import lead_sort
+    return f"{lead_sort.seminar_backfill(db, (payload or {}).get('since') or '2026-12-11T18:30:00Z')} leads to sort"
 
 
 @handler("wa_media_fetch")
