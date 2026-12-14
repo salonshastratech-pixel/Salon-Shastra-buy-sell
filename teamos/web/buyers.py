@@ -270,6 +270,8 @@ def call(opp_id):
     flash("Call logged.", "ok")
     from ..domain import inbox as _I
     from ..domain import wa_auto as W
+    if f.get("contact_ok") == "1" and _I.grant_contact(db, g.user, opp["contact_id"], "verbal_on_call"):
+        flash("Recorded: they agreed we may send their form and updates on WhatsApp.", "ok")
     if f.get("marketing_ok") == "1":
         _I.grant_marketing(db, g.user, opp["contact_id"], "verbal_on_call")
     W.tell(W.after_call(db, g.user, opp_id, f.get("outcome")))   # automatic WhatsApp after every call

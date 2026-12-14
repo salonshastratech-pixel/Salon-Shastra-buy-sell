@@ -63,7 +63,8 @@ def send_blockers(db, opp: dict, channel: str) -> list[str]:
     consent = db.scalar("SELECT granted FROM contact_consents WHERE contact_id = ? AND purpose = 'service_contact' "
                         "ORDER BY captured_at DESC, id DESC LIMIT 1", (opp["contact_id"],))
     if not consent:
-        out.append("no recorded consent to contact")
+        out.append("no recorded consent to contact — if they agreed on the phone, tick \"They agreed…\" when you "
+                   "log the call")
     if channel == "whatsapp_mock" and not opp.get("phone_normalized"):
         out.append("no mobile number")
     return out

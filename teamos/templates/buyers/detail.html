@@ -71,6 +71,7 @@
         <div class="field full"><label>What was said</label><textarea name="note" placeholder="Budget, must-haves, objections, commitments"></textarea></div>
         <div class="field"><label>Next action</label><input name="next_title" placeholder="e.g. Send detailed buyer form"></div>
         <div class="field"><label>Next action date &amp; time</label><input type="datetime-local" name="next_due" data-required-with="next_title"></div>
+        {% set sc = consents.get('service_contact') %}{% if not (sc and sc.granted) %}<label class="check small full"><input type="checkbox" name="contact_ok" value="1"> They agreed we can send their form and updates about this enquiry on WhatsApp <span class="muted">(needed before any form link or WhatsApp can go to them)</span></label>{% endif %}
         <label class="check small full"><input type="checkbox" name="marketing_ok" value="1"> They agreed to get new salon opportunities and updates on WhatsApp</label>
         <div class="full"><button class="btn primary">Save call</button> <span class="small muted">A next action is required unless another task stays open. "Not interested" or "Disqualified" with no next action closes the record, with your note as the reason.</span></div>
       </form>{% endif %}
@@ -136,7 +137,7 @@
       {% if opp.phone_normalized and not opp.do_not_contact %}<div class="inline"><a class="btn sm primary" href="{{ opp.phone_normalized|tel }}" data-call-log>Call</a><form method="post" action="{{ url_for('inbox.wa_open', opp_id=opp.id) }}" target="_blank">{{ csrf() }}<button class="btn sm wa-btn">WhatsApp</button></form>{{ send_form(opp) }}</div>{% endif %}
       <h3>Consent</h3>
       {% for purpose, label in [('service_contact','Service contact'),('share_teaser','Share criteria with sellers'),('marketing','Marketing')] %}{% set c = consents.get(purpose) %}
-      <div class="small">{{ label }}: {% if c and c.granted %}<span class="badge ok">Granted</span> <span class="muted">{{ c.captured_at|ist('%d %b %Y') }} · {{ c.source }}</span>{% elif c %}<span class="badge bad">Refused / withdrawn</span>{% else %}<span class="badge grey">Not recorded</span>{% endif %}</div>{% endfor %}
+      <div class="small">{{ label }}: {% if c and c.granted %}<span class="badge ok">Granted</span> <span class="muted">{{ c.captured_at|ist('%d %b %Y') }} · {{ c.source }}</span>{% elif c and c.source in ('staff_do_not_contact', 'whatsapp_optout') %}<span class="badge bad">Refused / withdrawn</span> <span class="muted">{{ c.captured_at|ist('%d %b %Y') }}</span>{% elif c %}<span class="badge warn">Not given yet</span>{% if purpose == 'service_contact' %} <span class="muted">— tick "They agreed…" when you log the call</span>{% endif %}{% else %}<span class="badge grey">Not recorded</span>{% endif %}</div>{% endfor %}
       {% if other_opps %}<h3>Other opportunities for this contact</h3>{% for o in other_opps %}<div class="small"><a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }}</a> · {{ o.kind }}{% if o.salon_name %} · {{ o.salon_name }}{% endif %} · {{ ALL_STAGE_LABELS.get(o.stage, o.stage) }}</div>{% endfor %}
       <p class="small muted">Each need stays its own opportunity with its own stage and history.</p>{% endif %}
     </div>

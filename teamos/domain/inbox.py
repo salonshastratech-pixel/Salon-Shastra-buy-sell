@@ -535,6 +535,30 @@ def grant_marketing(db, actor, contact_id: int, source: str, at: str | None = No
     audit.record(db, actor["id"] if actor else None, "consent.marketing", "contact", contact_id, {"source": source})
 
 
+REFUSAL_SOURCES = ("staff_do_not_contact", "whatsapp_optout")
+
+
+def is_refusal(row: dict | None) -> bool:
+    """The person said NO (Do not contact, replied STOP). A "not given" row from a sheet import, a form left half-way
+    or an unticked box on the new-lead page is not a refusal — it can be given later."""
+    return bool(row and not row["granted"] and (row.get("source") or "") in REFUSAL_SOURCES)
+
+
+def grant_contact(db, actor, contact_id: int, source: str) -> bool:
+    """They agreed (on a call) that we may contact them about their enquiry — form links, updates on WhatsApp.
+    Never overrides a real refusal. True if recorded now."""
+    if db.scalar("SELECT do_not_contact FROM contacts WHERE id = ?", (contact_id,)) or opted_out(db, contact_id):
+        return False
+    c = _latest(db, contact_id, "service_contact")
+    if (c and c["granted"]) or is_refusal(c):
+        return False
+    db.insert("contact_consents", {"contact_id": contact_id, "purpose": "service_contact", "channel": "any",
+                                   "granted": 1, "source": source, "note": "Agreed on the call",
+                                   "captured_by": actor["id"] if actor else None, "captured_at": now_iso()})
+    audit.record(db, actor["id"] if actor else None, "consent.contact", "contact", contact_id, {"source": source})
+    return True
+
+
 def opt_out(db, contact_id: int, conv: dict, provider: str) -> None:
     """UAT-23/45: stop future outreach everywhere, cancel queued batch sends, tell the owner, confirm to the customer."""
     now = now_iso()

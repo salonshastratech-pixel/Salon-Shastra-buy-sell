@@ -121,8 +121,11 @@ def open_form():
                 draft = PIL.resolve(db, token) if token else None
                 if draft and draft["kind"] == ("seller" if kind == "pilot" else "buyer"):
                     mod.finish_public(db, draft, answers)          # the same record that was saved while filling
+                    PIL.record_form_consent(db, draft["id"])       # they ticked "you may contact me" to submit
                 else:
-                    token = PIL.issue_link(db, mod.submit_public(db, answers, consent=True))
+                    opp_id = mod.submit_public(db, answers, consent=True)
+                    PIL.record_form_consent(db, opp_id)            # also when it went to an existing record
+                    token = PIL.issue_link(db, opp_id)
                 F.record_public_hit(db, ip, meta["key"], "submitted")
                 return redirect(url_for("public_pilot.thanks", token=token))
             except ValidationError as e:

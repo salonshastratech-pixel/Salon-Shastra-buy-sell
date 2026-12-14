@@ -1439,6 +1439,22 @@ def form_state_label(prof: dict) -> str:
 
 
 
+def record_form_consent(db, opp_id: int) -> None:
+    """Submit on an open form needs the "you may contact me" tick. The record was usually made earlier by the page's
+    own saving (before the tick, at the end of the form, was reached), so the tick is recorded here — otherwise the
+    owner looks as if they refused contact and no WhatsApp or form link can be sent to them (found 14 Dec 2026)."""
+    from ..domain.form_templates import CONSENT_TEXT
+    cid = db.scalar("SELECT contact_id FROM opportunities WHERE id = ?", (opp_id,))
+    if not cid:
+        return
+    last = db.scalar("SELECT granted FROM contact_consents WHERE contact_id = ? AND purpose = 'service_contact' "
+                     "ORDER BY captured_at DESC, id DESC LIMIT 1", (cid,))
+    if last != 1:
+        db.insert("contact_consents", {"contact_id": cid, "purpose": "service_contact", "channel": "any", "granted": 1,
+                                       "source": "public_form", "text_version": CONSENT_TEXT["service_contact"][0],
+                                       "captured_at": now_iso()})
+
+
 def finish_public(db, opp: dict, answers: dict) -> None:
     """Submit pressed on a form that was already being saved: same record, now a full response + report draft."""
     save_response(db, opp, answers, "link")
