@@ -3,7 +3,7 @@
 {% block title %}{{ (conv.contact_name or conv.phone) ~ ' · ' if conv }}Chats · WhatsApp{% endblock %}
 {% block body_class %}ws2{{ ' chat-open' if conv }}{% endblock %}
 {% block content %}
-<div class="ph chats-ph"><div><h1>Inbox</h1><p class="small muted hide-sm">Chats, the open chat and the lead card together — reply, log the call and set the next step here.</p></div></div>
+<div class="ph chats-ph"><div><h1>Inbox</h1><p class="small muted hide-sm">Chats, the open chat and the lead card together — reply, log the call and set the next step here.</p></div>{% if can('users.manage') %}<a class="btn sm" href="{{ url_for('inbox.export_all') }}">⬇ Export chats</a>{% endif %}</div>
 {% include "whatsapp/_nav.html" %}
 {% if not wa.live %}<div class="flash warn small"><strong>{{ wa.label }}.</strong> <span class="hide-sm">{{ wa.note }}</span></div>{% endif %}
 
@@ -38,6 +38,8 @@
         <div class="chat-more small muted">{{ 'Assigned to ' ~ conv.assignee_name if conv.assignee_name else 'Unassigned' }} · <span class="badge {{ 'ok' if conv.status == 'open' else 'grey' }}">{{ conv.status }}</span>
           {% for o in links %} · <a href="{{ opp_url(o.kind, o.id) }}">{{ o.ref_code }}</a>{% endfor %}
 </div></div>
+      <details class="chat-export"><summary class="btn sm ghost head-ico" title="Download this chat" aria-label="Download this chat">⬇<span class="wide-only"> Export</span></summary>
+        <div class="chat-export-menu"><a href="{{ url_for('inbox.export_one', conv_id=conv.id, fmt='txt') }}">📄 Chat as text (like WhatsApp)</a><a href="{{ url_for('inbox.export_one', conv_id=conv.id, fmt='csv') }}">📊 Chat as Excel sheet</a>{% if can('users.manage') %}<a href="{{ url_for('inbox.export_all') }}">🗂 All chats…</a>{% endif %}</div></details>
       <a class="btn sm ghost hide-sm" href="{{ url_for('inbox.quick_replies') }}" title="Saved replies — type / in the box">⚡<span class="wide-only"> Quick replies</span></a>
       <a class="btn sm head-ico show-sm" href="#lead-card" title="Lead card" aria-label="Lead card">📇</a>
     </header>

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Export WhatsApp chats{% endblock %}
+{% block content %}
+<a class="sm-backlink" href="{{ url_for('inbox.index') }}">‹ Chats</a>
+<form method="get" class="card sm-addform">
+  <h1>Export WhatsApp chats</h1>
+  <p class="small muted">Every chat with a message between these dates (India time, both days included).</p>
+  <div class="field"><label for="f">From</label><input id="f" type="date" name="from" value="{{ d_from }}"></div>
+  <div class="field"><label for="t">To</label><input id="t" type="date" name="to" value="{{ d_to }}"></div>
+  <label class="check"><input type="checkbox" name="notes" value="0"> Leave out team notes (only what was sent and received)</label>
+  <div class="sm-save">
+    <button class="btn primary big" name="fmt" value="csv">⬇ Excel sheet (.csv)</button>
+    <button class="btn big" name="fmt" value="zip">⬇ All chats (.zip)</button>
+  </div>
+  <p class="small muted">Excel: one row per message (date, time, name, mobile, sent / received, by whom, message, status).
+    Zip: one text file per chat, the same as WhatsApp's own "Export chat", plus the Excel sheet.
+    To export a single chat, open it and tap ⬇ in its header.</p>
+  <p class="small muted">Exports contain customers' phone numbers and messages — keep the file private. Each export is recorded in the audit log.</p>
+</form>
+{% endblock %}

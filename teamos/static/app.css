@@ -2009,3 +2009,13 @@ html[data-theme="dark"] .sm-row .bad-text, html[data-theme="dark"] .sm-head .bad
   .sm-tab-ic { font-size: 16px; } .sm-tab-l small { display: none; }
   .sm-filters input[name=q] { flex-basis: 100%; }
 }
+/* chat export menu (chat header) */
+.chat-export { position: relative; }
+.chat-export > summary { list-style: none; cursor: pointer; }
+.chat-export > summary::-webkit-details-marker { display: none; }
+.chat-export-menu { position: absolute; right: 0; top: 110%; z-index: 30; min-width: 230px; display: flex; flex-direction: column;
+  background: #fff; color: #1f2937; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0005; padding: 4px; }
+html[data-theme="dark"] .chat-export-menu { background: #2b1a12; color: #f5e9e2; }
+.chat-export-menu a { padding: 10px 12px; border-radius: 8px; text-decoration: none; color: inherit; }
+.chat-export-menu a:hover { background: var(--line); }
+.chats-ph { display: flex; justify-content: space-between; align-items: center; gap: 10px; }

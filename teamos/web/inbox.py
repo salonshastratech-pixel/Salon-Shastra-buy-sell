@@ -305,6 +305,40 @@ def thread(conv_id):
     return _panel(conv_id)
 
 
+@bp.route("/<int:conv_id>/export")
+@require("crm.view")
+def export_one(conv_id):
+    """Download this chat: ?fmt=txt (like WhatsApp's own export) or ?fmt=csv (opens in Excel)."""
+    from ..domain import chat_export as CX
+    db = get_db()
+    if not db.one("SELECT id FROM conversations WHERE id = ?", (conv_id,)):
+        abort(404)
+    fmt = "csv" if request.args.get("fmt") == "csv" else "txt"
+    body, mime, name = CX.one(db, g.user, conv_id, fmt)
+    return Response(body, mimetype=mime + "; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@bp.route("/export")
+@require("users.manage")
+def export_all():
+    """Admin: every chat with messages between two dates, as one Excel sheet (.csv) or a .zip of chats."""
+    from ..domain import chat_export as CX
+    db = get_db()
+    fmt = request.args.get("fmt")
+    if fmt not in ("csv", "zip"):
+        from datetime import datetime, timedelta
+
+        from ..timeutil import IST
+        today = datetime.now(IST).date()
+        return render_template("inbox/export.html", d_from=(today - timedelta(days=30)).isoformat(),
+                               d_to=today.isoformat())
+    body, mime, name, n = CX.all_chats(db, g.user, request.args.get("from"), request.args.get("to"), fmt,
+                                       request.args.get("notes") != "0")
+    return Response(body, mimetype=mime, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                                  "Cache-Control": "no-store"})
+
+
 @bp.route("/<int:conv_id>/bot", methods=["POST"])
 @require("crm.view")
 def bot_toggle(conv_id):
