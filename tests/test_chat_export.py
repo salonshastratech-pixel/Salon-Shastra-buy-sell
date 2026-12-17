@@ -51,3 +51,16 @@ def test_all_chats_admin_only_csv_and_zip(app, db, login):
     assert "all-messages.csv" in names and len([n for n in names if n.endswith(".txt")]) >= 2
     assert any("second person" in z.read(n).decode() for n in names if n.endswith(".txt"))
     assert db.scalar("SELECT COUNT(*) FROM audit_events WHERE action = 'chat.exported_all'") == 3
+
+
+def test_export_on_the_lead_page(app, db, login):
+    from test_simple_mode import _on as _simple_on
+    _simple_on(db, "simple_mode", "lead_buckets_tags")
+    conv = _chat(app, db, login, "919300900005", "I want to buy a salon", name="Kavya Fake")
+    a = login("admin@t.test")
+    r = a.post("/my/add", data={"name": "Kavya Fake", "phone": "9300900005", "who": "buyer"})
+    url = r.headers["Location"]
+    if "/my/" not in url:                       # already a lead from the chat: open it from My leads
+        url = [u for u in __import__("re").findall(r'href="(/my/[a-z]+/\d+)"', a.get("/my/?view=all&q=9300900005").get_data(as_text=True))][0]
+    page = a.get(url).get_data(as_text=True)
+    assert f"/inbox/{conv['id']}/export?fmt=txt" in page and f"/inbox/{conv['id']}/export?fmt=csv" in page

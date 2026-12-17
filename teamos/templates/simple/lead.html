@@ -82,7 +82,9 @@
       <label class="small" for="owner-sel">Who calls them</label><select id="owner-sel" name="owner_id" required>{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == ld.owner_id }}>{{ u.full_name }}</option>{% endfor %}</select><button class="btn sm">Save</button></form>{% endif %}
     <p><a class="small" href="{{ ld.full_url }}">Full details →</a></p>
   </div>
-  <div class="card"><h2>History</h2>
+  <div class="card"><div class="sm-histhead"><h2>History</h2>{% if conv %}<span class="sm-export">⬇ WhatsApp chat:
+      <a class="btn sm" href="{{ url_for('inbox.export_one', conv_id=conv.id, fmt='txt') }}" title="Download the WhatsApp chat as a text file">📄 Text</a>
+      <a class="btn sm" href="{{ url_for('inbox.export_one', conv_id=conv.id, fmt='csv') }}" title="Download the WhatsApp chat as an Excel sheet">📊 Excel</a></span>{% endif %}</div>
     <ul class="sm-history">{% for h in history %}<li class="h-{{ h.kind }}"><span class="h-ic">{{ h.icon }}</span><div><div class="small muted">{{ h.at|ist('%d %b, %I:%M %p') }}{% if h.who %} · {{ h.who }}{% endif %}</div><div class="h-t">{{ h.text }}</div></div></li>{% else %}<li class="small muted">Nothing yet.</li>{% endfor %}</ul>
   </div>
 </div>

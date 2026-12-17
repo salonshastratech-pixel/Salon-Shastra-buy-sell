@@ -2019,3 +2019,6 @@ html[data-theme="dark"] .chat-export-menu { background: #2b1a12; color: #f5e9e2;
 .chat-export-menu a { padding: 10px 12px; border-radius: 8px; text-decoration: none; color: inherit; }
 .chat-export-menu a:hover { background: var(--line); }
 .chats-ph { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.sm-histhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.sm-histhead h2 { margin: 0; }
+.sm-export { display: flex; align-items: center; gap: 6px; font-size: 13px; }
