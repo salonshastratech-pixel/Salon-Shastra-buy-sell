@@ -271,6 +271,10 @@ def test_a_lead_from_a_click_to_whatsapp_ad_gets_their_menu_on_the_first_message
 
 
 def test_seminar_ad_lead_gets_the_seminar_details_and_lands_in_the_academy(wa, db):
+    from teamos.domain import academy as A
+    A.ensure_seminar(db)                       # the 15 Dec 2026 masterclass, moved into the future (date-proof)
+    db.execute("UPDATE academy_batches SET start_date = REPLACE(start_date, '2026', '2030'), "
+               "starts_at = REPLACE(starts_at, '2026', '2030')")
     meena = Phone(wa, db, "919300550091", "Meena")
     got = meena.say("Hi mam I want to join an online seminar")
     assert got["template_key"] == "flow:seminar_info"

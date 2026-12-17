@@ -31,12 +31,12 @@ def _lead(db, number):
 
 def test_the_masterclass_comes_with_its_cashfree_link(app, db):
     cid = A.ensure_seminar(db)
-    assert A.next_seminar(db)["pay_link"] == "https://payments.cashfree.com/forms/zionseminar"
     rows = db.all("SELECT * FROM academy_batches WHERE course_id = ?", (cid,))
     assert len(rows) == 1 and rows[0]["start_date"] == "2026-12-15" and rows[0]["starts_at"] == "2026-12-15T08:30:00Z"
     assert rows[0]["join_link"].startswith("https://chat.whatsapp.com/Fcy91DfKUcdIknCIj3QddQ")
     db.execute("UPDATE academy_batches SET start_date = REPLACE(start_date, '2026', '2030'), "
                "starts_at = REPLACE(starts_at, '2026', '2030')")                        # always in the future
+    assert A.next_seminar(db)["pay_link"] == "https://payments.cashfree.com/forms/zionseminar"
     assert A.seminar_dates(db) == "Sun 15 Dec, 02:00 PM"
     for d in ("2030-12-16", "2030-12-17"):                       # several sessions: they choose their day
         db.insert("academy_batches", {"course_id": cid, "name": d, "start_date": d, "status": "upcoming",
@@ -62,6 +62,8 @@ def test_seminar_questions_flow_answers_each_question(wa, db):
 
 def test_everyone_who_asks_gets_the_group_link_to_join(wa, db):
     A.ensure_seminar(db)
+    db.execute("UPDATE academy_batches SET start_date = REPLACE(start_date, '2026', '2030'), "
+               "starts_at = REPLACE(starts_at, '2026', '2030')")                        # always in the future
     p = Phone(wa, db, "919300660008", "Usha")
     p.say("seminar")
     p.tap("seminar_info", "Ask a question")
