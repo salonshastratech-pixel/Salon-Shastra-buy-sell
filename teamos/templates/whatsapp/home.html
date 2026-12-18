@@ -3,7 +3,7 @@
 {% block content %}
 <div class="ph"><div><h1>WhatsApp</h1>
   <div class="sub">Chats with customers, messages to many people, and the automatic replies — all from Salon Shastra's company number.</div></div>
-  <span class="badge {{ 'bad' if s.problem else 'ok' if s.wa.live else 'warn' }} big-badge">{{ '🔴 Not sending' if s.problem else '🟢 Live' if s.wa.live else '🟡 Test mode' }}</span></div>
+  <span class="badge {{ 'bad' if s.problem or (wa_switch and wa_switch.stopped) else 'ok' if s.wa.live else 'warn' }} big-badge">{{ '⛔ Stopped' if wa_switch and wa_switch.stopped else '🔴 Not sending' if s.problem else '🟢 Live' if s.wa.live else '🟡 Test mode' }}</span></div>
 {% include "whatsapp/_nav.html" %}
 {% if can('settings.manage') %}<div class="card wa-switch-card {{ 'is-stopped' if wa_switch and wa_switch.stopped }}">
   {% if wa_switch and wa_switch.stopped %}

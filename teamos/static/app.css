@@ -2026,8 +2026,8 @@ html[data-theme="dark"] .chat-export-menu { background: #2b1a12; color: #f5e9e2;
 .wa-stopped-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px;
   background: #b91c1c; color: #fff; font-size: 14px; }
 .wa-stopped-bar strong { color: #fff; }
-.btn.wa-stop-btn { background: #b91c1c; border-color: #b91c1c; color: #fff; }
-.btn.wa-start-btn { background: #16a34a; border-color: #16a34a; color: #fff; }
+html .btn.wa-stop-btn, html[data-theme="dark"] .btn.wa-stop-btn { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+html .btn.wa-start-btn, html[data-theme="dark"] .btn.wa-start-btn { background: #16a34a; border-color: #16a34a; color: #fff; }
 .wa-switch-card { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; border-left: 5px solid #16a34a; }
 .wa-switch-card.is-stopped { border-left-color: #b91c1c; }
 .wa-switch-card h2 { margin: 0 0 4px; }
