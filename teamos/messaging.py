@@ -627,7 +627,24 @@ def whatsapp_status(config=None) -> dict:
             "provider": "meta-cloud" if live else PROVIDER_NAME}
 
 
+class StoppedWhatsAppProvider:
+    """An admin pressed "Stop sending": nothing goes to the WhatsApp API; each attempt is recorded as not sent."""
+    name = "stopped"
+    label = "WhatsApp sending is stopped by an admin"
+    is_live = False
+    DETAIL = "Not sent — WhatsApp sending is stopped by an admin (WhatsApp → Start sending)."
+
+    def send(self, to_phone: str, body: str, template: str | None = None, **_live_only) -> dict:
+        return {"status": "suppressed", "detail": self.DETAIL}
+
+    def send_payload(self, to_phone: str, payload: dict, from_number_id: str | None = None) -> dict:
+        return {"status": "suppressed", "detail": self.DETAIL}
+
+
 def provider(config=None):
+    from .domain.wa_switch import stopped_now
+    if stopped_now():
+        return StoppedWhatsAppProvider()
     st = whatsapp_status(config)
     if st["live"]:
         return MetaCloudProvider(_cfg("WHATSAPP_PHONE_NUMBER_ID", config), _cfg("WHATSAPP_ACCESS_TOKEN", config))

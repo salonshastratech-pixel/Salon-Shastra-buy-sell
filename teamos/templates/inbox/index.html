@@ -2,7 +2,7 @@
 {% block title %}{{ (conv.contact_name or conv.phone) ~ ' · ' if conv }}Chats · WhatsApp{% endblock %}
 {% block body_class %}{{ 'chat-open' if conv }}{% endblock %}
 {% block content %}
-<div class="ph chats-ph"><div><h1>Chats</h1></div>{% if can('users.manage') %}<a class="btn sm" href="{{ url_for('inbox.export_all') }}">⬇ Export chats</a>{% endif %}</div>
+<div class="ph chats-ph"><div><h1>Chats</h1></div><div class="ph-acts">{% if can('settings.manage') %}<form method="post" action="{{ url_for('whatsapp.switch') }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_value() }}"><input type="hidden" name="back" value="{{ request.full_path }}">{% if wa_switch and wa_switch.stopped %}<input type="hidden" name="stop" value="0"><button class="btn sm wa-start-btn" title="Start sending WhatsApp messages again">▶ Start WhatsApp</button>{% else %}<input type="hidden" name="stop" value="1"><button class="btn sm wa-stop-btn" title="Stop every outgoing WhatsApp message (one click)">⛔ Stop WhatsApp</button>{% endif %}</form>{% endif %}{% if can('users.manage') %}<a class="btn sm" href="{{ url_for('inbox.export_all') }}">⬇ Export chats</a>{% endif %}</div></div>
 {% include "whatsapp/_nav.html" %}
 {% if not wa.live %}<div class="flash warn small"><strong>{{ wa.label }}.</strong> <span class="hide-sm">{{ wa.note }}</span></div>{% endif %}
 

@@ -219,6 +219,11 @@ def create_app(overrides: dict | None = None) -> Flask:
                "current_user": g.get("user"), "csrf_token": (g.session["csrf_token"] if g.get("session") else ""),
                "app_env": app.config["APP_ENV"]}
         if g.get("user"):
+            try:
+                from .domain import wa_switch as _WS
+                ctx["wa_switch"] = _WS.state(get_db())
+            except Exception:  # noqa: BLE001 — the banner must never break a page
+                ctx["wa_switch"] = None
             nav = _nav_counts(get_db(), g.user)
             ctx["unread_count"] = nav.pop("unread")
             ctx["nav_counts"] = nav

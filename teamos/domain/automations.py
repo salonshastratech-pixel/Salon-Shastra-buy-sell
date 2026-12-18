@@ -127,6 +127,10 @@ def quiet_label(config=None) -> str:
 def bulk_send_blockers(db, config=None) -> list[str]:
     """Reasons a bulk WhatsApp batch may not go out right now (one-to-one messages are not affected)."""
     out = []
+    from .wa_switch import is_stopped
+    if is_stopped(db):
+        out.append("WhatsApp sending is stopped by an admin, so bulk messages are on hold. They continue by "
+                   "themselves after an admin presses Start sending (WhatsApp page).")
     if all_paused(db):
         out.append("Automations are paused for everyone, so bulk messages are on hold. An admin can resume them "
                    "in Tools & admin → Automations.")

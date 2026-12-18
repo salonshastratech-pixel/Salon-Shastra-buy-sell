@@ -30,6 +30,8 @@
     <div class="side-foot small">v{{ app_version }}</div>
   </aside>
   <div class="main">
+    {% if wa_switch and wa_switch.stopped %}<div class="wa-stopped-bar" role="alert"><span>⛔ <strong>WhatsApp sending is STOPPED</strong> — nothing goes to customers{% if wa_switch.who %} (stopped by {{ wa_switch.who }}, {{ wa_switch.at|ist('%d %b, %I:%M %p') }}{% if wa_switch.note %}: “{{ wa_switch.note }}”{% endif %}){% endif %}. Incoming messages still arrive.</span>
+      {% if can('settings.manage') %}<form method="post" action="{{ url_for('whatsapp.switch') }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_value() }}"><input type="hidden" name="stop" value="0"><input type="hidden" name="back" value="{{ request.full_path }}"><button class="btn sm wa-start-btn">▶ Start sending</button></form>{% endif %}</div>{% endif %}
     {% if app_env != 'production' %}<div class="env-banner">{{ app_env|upper }} · {{ data_notice }} · no live integrations connected</div>{% endif %}
     <header class="top">
       <button class="btn sm menu-toggle" type="button" aria-expanded="false" aria-controls="side-nav">Menu</button>

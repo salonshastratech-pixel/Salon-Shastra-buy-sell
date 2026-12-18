@@ -231,6 +231,10 @@ def opted_out(db, contact_id) -> bool:
 def check_send(db, actor, contact_id: int, category: str) -> tuple[list[str], list[str]]:
     """(blocking reasons, warnings) for messaging this contact now."""
     blocks, warns = [], []
+    from .wa_switch import REASON as _STOP_REASON
+    from .wa_switch import is_stopped
+    if is_stopped(db):
+        return [_STOP_REASON], []
     contact = db.one("SELECT * FROM contacts WHERE id = ?", (contact_id,))
     if not contact or not contact["phone_normalized"]:
         return ["no mobile number"], []

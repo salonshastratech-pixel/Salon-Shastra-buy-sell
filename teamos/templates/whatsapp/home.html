@@ -5,6 +5,16 @@
   <div class="sub">Chats with customers, messages to many people, and the automatic replies — all from Salon Shastra's company number.</div></div>
   <span class="badge {{ 'bad' if s.problem else 'ok' if s.wa.live else 'warn' }} big-badge">{{ '🔴 Not sending' if s.problem else '🟢 Live' if s.wa.live else '🟡 Test mode' }}</span></div>
 {% include "whatsapp/_nav.html" %}
+{% if can('settings.manage') %}<div class="card wa-switch-card {{ 'is-stopped' if wa_switch and wa_switch.stopped }}">
+  {% if wa_switch and wa_switch.stopped %}
+  <div><h2>⛔ WhatsApp sending is stopped</h2><p class="small muted">Nothing goes out: replies, templates, automatic messages and bulk messages wait. Incoming messages still arrive.</p></div>
+  <form method="post" action="{{ url_for('whatsapp.switch') }}"><input type="hidden" name="csrf_token" value="{{ csrf_value() }}"><input type="hidden" name="stop" value="0"><button class="btn big wa-start-btn">▶ Start sending</button></form>
+  {% else %}
+  <div><h2>🟢 WhatsApp sending is on</h2><p class="small muted">One click stops every message to customers (replies, templates, automatic and bulk). Use it if something is going wrong. Incoming messages keep arriving.</p></div>
+  <form method="post" action="{{ url_for('whatsapp.switch') }}" class="wa-stop-form"><input type="hidden" name="csrf_token" value="{{ csrf_value() }}"><input type="hidden" name="stop" value="1">
+    <input name="note" maxlength="200" placeholder="Why? (optional)" aria-label="Why are you stopping WhatsApp?"><button class="btn big wa-stop-btn">⛔ Stop sending</button></form>
+  {% endif %}
+</div>{% endif %}
 
 <div class="wa-home-actions">
   <a class="card wa-big" href="{{ url_for('inbox.index') }}"><span class="wa-big-ico">💬</span><strong>Chats</strong><span class="small muted">Answer people who wrote to us</span></a>
